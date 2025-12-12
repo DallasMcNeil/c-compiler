@@ -1,0 +1,184 @@
+use std::collections::HashMap;
+
+use crate::assembly::{Instruction, Operand, Reg};
+use crate::{assembly, context::Context, tacky};
+
+pub fn generate(context: &Context, tacky: tacky::Program) -> assembly::Program {
+    let mut state = AssemblyGeneratorState { context };
+    state.generate(tacky)
+}
+
+struct AssemblyGeneratorState<'a> {
+    context: &'a Context,
+}
+
+impl<'a> AssemblyGeneratorState<'a> {
+    fn generate(&mut self, tacky: tacky::Program) -> assembly::Program {
+        let mut program = self.generate_program(tacky);
+        self.replace_pseudoregisters(&mut program);
+        self.fix_instructions(&mut program);
+        program
+    }
+
+    fn generate_program(&self, tacky: tacky::Program) -> assembly::Program {
+        let fns = tacky.fns.into_iter().map(|f| self.generate_fn(f)).collect();
+        assembly::Program { fns }
+    }
+
+    fn generate_fn(&self, ast: tacky::FnDef) -> assembly::FnDef {
+        let mut instructions = vec![];
+        for i in ast.instructions {
+            match i {
+                tacky::Instruction::Unary(op, dst, src) => {
+                    instructions.push(Instruction::Mov(src.into(), dst.clone().into()));
+                    let op = match op {
+                        tacky::UnaryOp::Complement => assembly::UnaryOp::Not,
+                        tacky::UnaryOp::Negate => assembly::UnaryOp::Neg,
+                    };
+                    instructions.push(Instruction::Unary(op, dst.into()));
+                }
+                tacky::Instruction::Return(src) => {
+                    instructions.push(Instruction::Mov(src.into(), Operand::Reg(Reg::AX)));
+                    instructions.push(Instruction::Ret);
+                }
+                tacky::Instruction::Binary(op, dst, left, right) => {
+                    match op {
+                        tacky::BinaryOp::Add => {
+                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Binary(
+                                assembly::BinaryOp::Add,
+                                right.into(),
+                                dst.into(),
+                            ));
+                        }
+                        tacky::BinaryOp::Subtract => {
+                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Binary(
+                                assembly::BinaryOp::Sub,
+                                right.into(),
+                                dst.into(),
+                            ));
+                        }
+                        tacky::BinaryOp::Multiply => {
+                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Binary(
+                                assembly::BinaryOp::Mul,
+                                right.into(),
+                                dst.into(),
+                            ));
+                        }
+                        tacky::BinaryOp::Divide => {
+                            instructions.push(Instruction::Mov(left.into(), Operand::Reg(Reg::AX)));
+                            instructions.push(Instruction::Cdq);
+                            instructions.push(Instruction::Idiv(right.into()));
+                            instructions.push(Instruction::Mov(Operand::Reg(Reg::AX), dst.into()));
+                        }
+                        tacky::BinaryOp::Remainder => {
+                            instructions.push(Instruction::Mov(left.into(), Operand::Reg(Reg::AX)));
+                            instructions.push(Instruction::Cdq);
+                            instructions.push(Instruction::Idiv(right.into()));
+                            instructions.push(Instruction::Mov(Operand::Reg(Reg::DX), dst.into()));
+                        }
+                    };
+                }
+            }
+        }
+
+        assembly::FnDef {
+            name: ast.id,
+            stack_size: 0,
+            instructions,
+        }
+    }
+
+    fn replace_pseudoregisters(&mut self, program: &mut assembly::Program) {
+        for f in program.fns.iter_mut() {
+            let mut allocations = HashMap::<String, i32>::new();
+            let mut replace = |operand: &mut Operand| {
+                if let Operand::Pseudo(n) = operand {
+                    match allocations.get(n) {
+                        None => {
+                            f.stack_size += 4;
+                            allocations.insert(n.clone(), -f.stack_size);
+                            *operand = Operand::Stack(-f.stack_size)
+                        }
+                        Some(v) => *operand = Operand::Stack(*v),
+                    }
+                }
+            };
+            for i in f.instructions.iter_mut() {
+                match i {
+                    Instruction::AllocateStack(_) => {}
+                    Instruction::Cdq => {}
+                    Instruction::Ret => {}
+                    Instruction::Mov(src, dst) => {
+                        replace(src);
+                        replace(dst);
+                    }
+                    Instruction::Unary(_, src) => {
+                        replace(src);
+                    }
+                    Instruction::Binary(_, src1, src2) => {
+                        replace(src1);
+                        replace(src2);
+                    }
+                    Instruction::Idiv(src) => {
+                        replace(src);
+                    }
+                }
+            }
+        }
+    }
+
+    fn fix_instructions(&mut self, program: &mut assembly::Program) {
+        for f in program.fns.iter_mut() {
+            // I hate this whole thing, must be a far better way to iter through and change contents
+            let mut instructions = vec![];
+            std::mem::swap(&mut instructions, &mut f.instructions);
+            f.instructions
+                .push(Instruction::AllocateStack(f.stack_size));
+            for i in instructions.into_iter() {
+                match i {
+                    Instruction::Mov(src, dst)
+                        if matches!(src, Operand::Stack(_)) && matches!(dst, Operand::Stack(_)) =>
+                    {
+                        f.instructions
+                            .push(Instruction::Mov(src, Operand::Reg(Reg::R10)));
+                        f.instructions
+                            .push(Instruction::Mov(Operand::Reg(Reg::R10), dst));
+                    }
+                    Instruction::Idiv(src) if matches!(src, Operand::Imm(_)) => {
+                        f.instructions
+                            .push(Instruction::Mov(src, Operand::Reg(Reg::R10)));
+                        f.instructions
+                            .push(Instruction::Idiv(Operand::Reg(Reg::R10)));
+                    }
+                    Instruction::Binary(op, src, dst)
+                        if (op == assembly::BinaryOp::Add || op == assembly::BinaryOp::Sub)
+                            && matches!(src, Operand::Stack(_))
+                            && matches!(dst, Operand::Stack(_)) =>
+                    {
+                        f.instructions
+                            .push(Instruction::Mov(src, Operand::Reg(Reg::R10)));
+                        f.instructions
+                            .push(Instruction::Binary(op, Operand::Reg(Reg::R10), dst));
+                    }
+                    Instruction::Binary(op, src, dst)
+                        if op == assembly::BinaryOp::Mul && matches!(dst, Operand::Stack(_)) =>
+                    {
+                        f.instructions
+                            .push(Instruction::Mov(src, Operand::Reg(Reg::R11)));
+                        f.instructions.push(Instruction::Binary(
+                            op,
+                            dst.clone(),
+                            Operand::Reg(Reg::R11),
+                        ));
+                        f.instructions
+                            .push(Instruction::Mov(Operand::Reg(Reg::R11), dst));
+                    }
+                    i => f.instructions.push(i),
+                }
+            }
+        }
+    }
+}

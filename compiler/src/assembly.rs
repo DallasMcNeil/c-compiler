@@ -1,83 +1,110 @@
-use crate::ast;
-use crate::lexer::Source;
+use core::alloc;
+use std::collections::HashMap;
 
+use crate::tacky;
+
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Program {
-    fns: Vec<FnDef>
+    pub fns: Vec<FnDef>,
 }
 
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub struct FnDef {
-    name: String,
-    instructions: Vec<Instruction>
+    pub name: String,
+    pub instructions: Vec<Instruction>,
+    pub stack_size: i32,
 }
 
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub enum UnaryOp {
+    Neg,
+    Not,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub enum BinaryOp {
+    Add,
+    Sub,
+    Mul,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Instruction {
+    AllocateStack(i32),
     Mov(Operand, Operand),
+    Unary(UnaryOp, Operand),
+    Binary(BinaryOp, Operand, Operand),
+    Idiv(Operand),
+    Cdq,
     Ret,
 }
 
 impl Instruction {
     fn emit(&self) -> String {
         match self {
+            Self::AllocateStack(v) => {
+                format!("    subq ${}, %rsp\n", v)
+            }
             Self::Mov(dst, src) => format!("    movl {}, {}\n", dst.emit(), src.emit()),
-            Self::Ret => "    ret\n".to_string()
+            Self::Unary(op, src) => match op {
+                UnaryOp::Neg => format!("    negl {}\n", src.emit()),
+                UnaryOp::Not => format!("    notl {}\n", src.emit()),
+            },
+            Self::Binary(op, src, dst) => match op {
+                BinaryOp::Add => format!("    addl {}, {}\n", src.emit(), dst.emit()),
+                BinaryOp::Sub => format!("    subl {}, {}\n", src.emit(), dst.emit()),
+                BinaryOp::Mul => format!("    imull {}, {}\n", src.emit(), dst.emit()),
+            },
+            Self::Idiv(src) => format!("    idivl {}\n", src.emit()),
+            Self::Ret => "    movq %rbp, %rsp\n    popq %rbp\n    ret\n".to_string(),
+            Self::Cdq => "    cdq\n".to_string(),
         }
-    } 
+    }
 }
 
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Operand {
     Imm(i32),
-    Register,
+    Reg(Reg),
+    Pseudo(String),
+    Stack(i32),
 }
 
 impl Operand {
     fn emit(&self) -> String {
         match self {
             Self::Imm(v) => format!("${v}"),
-            Self::Register => "%eax".to_string()
-        }
-    } 
-}
-
-pub struct AssemblyGenerator<'a> {
-    source: &'a Source,
-}
-
-impl<'a> AssemblyGenerator<'a> {
-    pub fn generate(source:&Source, ast:&ast::Program) -> Program {
-        let generator = AssemblyGenerator {
-            source
-        };
-        generator.generate_program(ast)
-    }
-
-    fn generate_program(&self, ast:&ast::Program) -> Program {
-        let fns = ast.fns.iter().map(|f| {
-            self.generate_fn(f)
-        }).collect();
-        Program { fns }
-    }
-
-    fn generate_fn(&self, ast:&ast::FnDef) -> FnDef {
-        let name = self.source.token_string(ast.id).to_string();
-        let instructions = self.generate_stmt(&ast.body);
-        FnDef { name, instructions }
-    }
-
-    fn generate_stmt(&self, ast:&ast::Stmt) -> Vec<Instruction> {
-        match ast {
-            ast::Stmt::Return(v) => {
-                let src = self.generate_expr(v);
-                vec![
-                    Instruction::Mov(src, Operand::Register),
-                    Instruction::Ret
-                ]
-            }
+            Self::Reg(r) => r.emit(),
+            Self::Stack(o) => format!("{o}(%rbp)"),
+            Self::Pseudo(_) => panic!("Pseudo register cannot be emitted"),
         }
     }
+}
 
-    fn generate_expr(&self, ast:&ast::Expr) -> Operand {
-        match ast {
-           ast::Expr::Constant(v) => Operand::Imm(*v) 
+impl From<tacky::Value> for Operand {
+    fn from(value: tacky::Value) -> Self {
+        match value {
+            tacky::Value::Constant(v) => Self::Imm(v),
+            tacky::Value::Var(v) => Self::Pseudo(v),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub enum Reg {
+    AX,
+    DX,
+    R10,
+    R11,
+}
+
+impl Reg {
+    fn emit(&self) -> String {
+        match self {
+            Self::AX => "%eax".to_string(),
+            Self::DX => "%edx".to_string(),
+            Self::R10 => "%r10d".to_string(),
+            Self::R11 => "%r11d".to_string(),
         }
     }
 }
@@ -91,9 +118,11 @@ impl Program {
         output += "    .globl main\n";
         output += "    .type main, @function\n";
         for f in &self.fns {
-            output += &format!("{}:\n", &f.name); 
+            output += &format!("{}:\n", &f.name);
+            output += "    pushq %rbp\n";
+            output += "    movq %rsp, %rbp\n";
             for i in &f.instructions {
-                output += &i.emit() 
+                output += &i.emit()
             }
         }
 

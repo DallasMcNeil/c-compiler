@@ -1,12 +1,17 @@
+mod assembly;
+mod assembly_generator;
+mod ast;
+mod context;
 mod error;
 mod lexer;
-mod ast;
 mod parser;
-mod assembly;
+mod tacky;
+mod tacky_generator;
+mod tokens;
 
+use clap::Parser;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use clap::Parser;
 
 /// Dallas C Compiler
 #[derive(Parser, Debug)]
@@ -18,7 +23,10 @@ struct Args {
     /// Lex and parse the program
     #[arg(long)]
     parse: bool,
-    /// Lex, parse and do code generation for the program
+    /// Lex, parse and do TACKY IR generation for the program
+    #[arg(long)]
+    tacky: bool,
+    /// Lex, parse, TACKY IR and assembly code generation for the program
     #[arg(long)]
     codegen: bool,
     /// Source C file to compile
@@ -27,35 +35,52 @@ struct Args {
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    let tokens = match lexer::Source::tokenize(args.source.clone()) {
+
+    let context = match context::Context::new(args.source.clone()) {
         Ok(t) => t,
         Err(e) => {
-            println!("Failed to lex program");
-            println!("{}", e); 
+            eprintln!("Failed to open '{}', {}", args.source.display(), e);
             return ExitCode::FAILURE;
         }
     };
 
+    let tokens = lexer::tokenize(&context);
+    if !context.check_status() {
+        println!("Failed to lex program");
+        return ExitCode::FAILURE;
+    }
     if args.lex {
+        dbg!(tokens);
         return ExitCode::SUCCESS;
     }
 
-    let ast = match parser::Parser::parse(&tokens) {
-        Ok(t) => t,
-        Err(e) => {
-            println!("Failed to parse program");
-            println!("{}", e); 
-            return ExitCode::FAILURE;
-        }
-    };
-
+    let ast = parser::parse(&context, &tokens);
+    if !context.check_status() {
+        println!("Failed to parse program");
+        return ExitCode::FAILURE;
+    }
     if args.parse {
+        dbg!(ast);
         return ExitCode::SUCCESS;
     }
 
-    let assembly = assembly::AssemblyGenerator::generate(&tokens, &ast); 
+    let tacky = tacky_generator::generate(&context, &ast);
+    if !context.check_status() {
+        println!("Failed to generate TACKY");
+        return ExitCode::FAILURE;
+    }
+    if args.tacky {
+        dbg!(tacky);
+        return ExitCode::SUCCESS;
+    }
 
+    let assembly = assembly_generator::generate(&context, tacky);
+    if !context.check_status() {
+        println!("Failed to generate assembly");
+        return ExitCode::FAILURE;
+    }
     if args.codegen {
+        dbg!(assembly);
         return ExitCode::SUCCESS;
     }
 
@@ -64,6 +89,11 @@ fn main() -> ExitCode {
     let assembly_file = args.source.with_extension("s");
     std::fs::write(assembly_file, assembly).expect("Could not write assembly");
 
+    context.final_status();
+
     ExitCode::SUCCESS
 }
 
+// TODO:
+// - Chapter 3 extra credit
+// - Move on to chapter 4

@@ -1,21 +1,25 @@
+use crate::context::Span;
 
 pub type CompilerResult<T> = Result<T, CompilerError>;
 
 #[derive(Debug)]
 pub struct CompilerError {
-    pub diagnostic: String
+    pub message: String,
+    pub span: Option<Span>,
 }
 
 impl CompilerError {
+    pub fn new_diagnostic(message: String, span: impl Into<Span>) -> CompilerError {
+        CompilerError {
+            message,
+            span: Some(span.into()),
+        }
+    }
 
-}
-
-impl std::fmt::Display for CompilerError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.diagnostic)
+    pub fn new_message(message: String) -> CompilerError {
+        CompilerError {
+            message,
+            span: None,
+        }
     }
 }
-
-impl std::error::Error for CompilerError {}
-
-

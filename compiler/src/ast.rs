@@ -1,4 +1,5 @@
-use crate::lexer::Token;
+use crate::tacky;
+use crate::tokens;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Program {
@@ -7,16 +8,32 @@ pub struct Program {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct FnDef {
-    pub id: Token,
+    pub id: tokens::Token,
     pub body: Stmt,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Stmt {
-    Return(Expr)
+    Return(Box<Expr>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Expr {
-    Constant(i32)
+    Constant(i32),
+    Unary(UnaryOp, Box<Expr>),
+    Binary(BinaryOp, Box<Expr>, Box<Expr>),
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum UnaryOp {
+    Complement,
+    Negate,
+}
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum BinaryOp {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Remainder,
 }

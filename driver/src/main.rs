@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
-use std::process::ExitCode;
 use clap::Parser;
+use std::process::ExitCode;
 
-/// Dallas C Compiler Driver 
+/// Dallas C Compiler Driver
 #[derive(Parser, Debug)]
 #[command(version)]
 struct Args {
@@ -13,11 +13,14 @@ struct Args {
     /// Lex and parse the program
     #[arg(long)]
     parse: bool,
-    /// Lex, parse and do code generation for the program
+    /// Lex, parse and do TACKY IR generation for the program
+    #[arg(long)]
+    tacky: bool,
+    /// Lex, parse, TACKY IR and assembly code generation for the program
     #[arg(long)]
     codegen: bool,
     /// Output program assembly
-    #[arg(short='S')]
+    #[arg(short = 'S')]
     assemble: bool,
     /// Source C file to compile
     source: PathBuf,
@@ -26,7 +29,14 @@ struct Args {
 fn main() -> ExitCode {
     // TODO: Best way to invocate?
     let current_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let dcc = current_dir.parent().unwrap().join("target").join("debug").join("dcc").canonicalize().unwrap();
+    let dcc = current_dir
+        .parent()
+        .unwrap()
+        .join("target")
+        .join("debug")
+        .join("dcc")
+        .canonicalize()
+        .unwrap();
 
     let args = Args::parse();
 
@@ -56,16 +66,23 @@ fn main() -> ExitCode {
         dcc_command.arg("--lex");
     } else if args.parse {
         dcc_command.arg("--parse");
+    } else if args.tacky {
+        dcc_command.arg("--tacky");
     } else if args.codegen {
         dcc_command.arg("--codegen");
     }
-    let status = dcc_command.arg(&preprocessed_file).spawn().unwrap().wait().unwrap();
+    let status = dcc_command
+        .arg(&preprocessed_file)
+        .spawn()
+        .unwrap()
+        .wait()
+        .unwrap();
     if !status.success() {
         println!("Compiler failed");
         return ExitCode::from(status.code().unwrap_or(1) as u8);
     }
 
-    if args.lex || args.parse || args.codegen {
+    if args.lex || args.parse || args.codegen || args.tacky {
         return ExitCode::from(0);
     }
 
