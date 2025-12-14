@@ -67,6 +67,46 @@ impl<'a> AssemblyGeneratorState<'a> {
                                 dst.into(),
                             ));
                         }
+                        tacky::BinaryOp::And => {
+                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Binary(
+                                assembly::BinaryOp::And,
+                                right.into(),
+                                dst.into(),
+                            ));
+                        }
+                        tacky::BinaryOp::Or => {
+                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Binary(
+                                assembly::BinaryOp::Or,
+                                right.into(),
+                                dst.into(),
+                            ));
+                        }
+                        tacky::BinaryOp::Xor => {
+                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Binary(
+                                assembly::BinaryOp::Xor,
+                                right.into(),
+                                dst.into(),
+                            ));
+                        }
+                        tacky::BinaryOp::ShiftLeft => {
+                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Binary(
+                                assembly::BinaryOp::Sal,
+                                right.into(),
+                                dst.into(),
+                            ));
+                        }
+                        tacky::BinaryOp::ShiftRight => {
+                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Binary(
+                                assembly::BinaryOp::Sar,
+                                right.into(),
+                                dst.into(),
+                            ));
+                        }
                         tacky::BinaryOp::Divide => {
                             instructions.push(Instruction::Mov(left.into(), Operand::Reg(Reg::AX)));
                             instructions.push(Instruction::Cdq);
@@ -125,6 +165,10 @@ impl<'a> AssemblyGeneratorState<'a> {
                     Instruction::Idiv(src) => {
                         replace(src);
                     }
+                    Instruction::Movb(_, _) => {
+                        // TODO: Movb is temporary until type system is in place
+                        panic!("Can't use MOVB yet");
+                    }
                 }
             }
         }
@@ -139,6 +183,7 @@ impl<'a> AssemblyGeneratorState<'a> {
                 .push(Instruction::AllocateStack(f.stack_size));
             for i in instructions.into_iter() {
                 match i {
+                    // Mov can't be between stack addresses
                     Instruction::Mov(src, dst)
                         if matches!(src, Operand::Stack(_)) && matches!(dst, Operand::Stack(_)) =>
                     {
@@ -147,14 +192,16 @@ impl<'a> AssemblyGeneratorState<'a> {
                         f.instructions
                             .push(Instruction::Mov(Operand::Reg(Reg::R10), dst));
                     }
+                    // Divides can't use immediate values as src
                     Instruction::Idiv(src) if matches!(src, Operand::Imm(_)) => {
                         f.instructions
                             .push(Instruction::Mov(src, Operand::Reg(Reg::R10)));
                         f.instructions
                             .push(Instruction::Idiv(Operand::Reg(Reg::R10)));
                     }
+                    // Add, Sub, Or, And, Xor, operands can't both be on stack
                     Instruction::Binary(op, src, dst)
-                        if (op == assembly::BinaryOp::Add || op == assembly::BinaryOp::Sub)
+                        if (op == assembly::BinaryOp::Add || op == assembly::BinaryOp::Sub || op == assembly::BinaryOp::And || op == assembly::BinaryOp::Or || op == assembly::BinaryOp::Xor)
                             && matches!(src, Operand::Stack(_))
                             && matches!(dst, Operand::Stack(_)) =>
                     {
@@ -163,6 +210,19 @@ impl<'a> AssemblyGeneratorState<'a> {
                         f.instructions
                             .push(Instruction::Binary(op, Operand::Reg(Reg::R10), dst));
                     }
+                    // Sal, Sar must use CL for src if not a immediate
+                    Instruction::Binary(op, src, dst)
+                        if (op == assembly::BinaryOp::Sal || op == assembly::BinaryOp::Sar) && !matches!(src, assembly::Operand::Imm(_)) => 
+                    {
+                        // TODO: What if immediate is over 255? 
+                        // What if value in memory/register is more than 255?
+                        // I think this may break
+                        f.instructions
+                            .push(Instruction::Movb(src, Operand::Reg(Reg::CL)));
+                        f.instructions
+                            .push(Instruction::Binary(op, Operand::Reg(Reg::CL), dst));
+                    }
+                    // Mul must use register for destination
                     Instruction::Binary(op, src, dst)
                         if op == assembly::BinaryOp::Mul && matches!(dst, Operand::Stack(_)) =>
                     {

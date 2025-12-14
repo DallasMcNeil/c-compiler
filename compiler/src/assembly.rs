@@ -1,5 +1,3 @@
-use core::alloc;
-use std::collections::HashMap;
 
 use crate::tacky;
 
@@ -26,12 +24,18 @@ pub enum BinaryOp {
     Add,
     Sub,
     Mul,
+    And,
+    Or,
+    Xor,
+    Sal,
+    Sar,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Instruction {
     AllocateStack(i32),
     Mov(Operand, Operand),
+    Movb(Operand, Operand), // TEMP until types
     Unary(UnaryOp, Operand),
     Binary(BinaryOp, Operand, Operand),
     Idiv(Operand),
@@ -46,6 +50,7 @@ impl Instruction {
                 format!("    subq ${}, %rsp\n", v)
             }
             Self::Mov(dst, src) => format!("    movl {}, {}\n", dst.emit(), src.emit()),
+            Self::Movb(dst, src) => format!("    movb {}, {}\n", dst.emit(), src.emit()),
             Self::Unary(op, src) => match op {
                 UnaryOp::Neg => format!("    negl {}\n", src.emit()),
                 UnaryOp::Not => format!("    notl {}\n", src.emit()),
@@ -54,6 +59,11 @@ impl Instruction {
                 BinaryOp::Add => format!("    addl {}, {}\n", src.emit(), dst.emit()),
                 BinaryOp::Sub => format!("    subl {}, {}\n", src.emit(), dst.emit()),
                 BinaryOp::Mul => format!("    imull {}, {}\n", src.emit(), dst.emit()),
+                BinaryOp::And => format!("    andl {}, {}\n", src.emit(), dst.emit()),
+                BinaryOp::Xor => format!("    xorl {}, {}\n", src.emit(), dst.emit()),
+                BinaryOp::Or => format!("    orl {}, {}\n", src.emit(), dst.emit()),
+                BinaryOp::Sal => format!("    sall {}, {}\n", src.emit(), dst.emit()),
+                BinaryOp::Sar => format!("    sarl {}, {}\n", src.emit(), dst.emit()),
             },
             Self::Idiv(src) => format!("    idivl {}\n", src.emit()),
             Self::Ret => "    movq %rbp, %rsp\n    popq %rbp\n    ret\n".to_string(),
@@ -94,6 +104,7 @@ impl From<tacky::Value> for Operand {
 pub enum Reg {
     AX,
     DX,
+    CL,
     R10,
     R11,
 }
@@ -103,6 +114,7 @@ impl Reg {
         match self {
             Self::AX => "%eax".to_string(),
             Self::DX => "%edx".to_string(),
+            Self::CL => "%cl".to_string(),
             Self::R10 => "%r10d".to_string(),
             Self::R11 => "%r11d".to_string(),
         }

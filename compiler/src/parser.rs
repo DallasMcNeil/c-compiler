@@ -131,6 +131,31 @@ impl<'a> ParserState<'a> {
                     let right = self.parse_expr(token.token_type.precedence() + 1)?;
                     left = Box::new(ast::Expr::Binary(ast::BinaryOp::Remainder, left, right));
                 }
+                TokenType::TwoLeftAngle => {
+                    self.take_token();
+                    let right = self.parse_expr(token.token_type.precedence() + 1)?;
+                    left = Box::new(ast::Expr::Binary(ast::BinaryOp::ShiftLeft, left, right));
+                }
+                TokenType::TwoRightAngle => {
+                    self.take_token();
+                    let right = self.parse_expr(token.token_type.precedence() + 1)?;
+                    left = Box::new(ast::Expr::Binary(ast::BinaryOp::ShiftRight, left, right));
+                }
+                TokenType::Caret => {
+                    self.take_token();
+                    let right = self.parse_expr(token.token_type.precedence() + 1)?;
+                    left = Box::new(ast::Expr::Binary(ast::BinaryOp::Xor, left, right));
+                }
+                TokenType::Pipe => {
+                    self.take_token();
+                    let right = self.parse_expr(token.token_type.precedence() + 1)?;
+                    left = Box::new(ast::Expr::Binary(ast::BinaryOp::Or, left, right));
+                }
+                TokenType::Ampersand => {
+                    self.take_token();
+                    let right = self.parse_expr(token.token_type.precedence() + 1)?;
+                    left = Box::new(ast::Expr::Binary(ast::BinaryOp::And, left, right));
+                }
                 _ => break,
             }
 

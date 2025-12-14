@@ -1,4 +1,3 @@
-use crate::tacky;
 use crate::tokens;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -36,4 +35,9 @@ pub enum BinaryOp {
     Multiply,
     Divide,
     Remainder,
+    And,
+    Or,
+    Xor,
+    ShiftLeft,
+    ShiftRight,
 }

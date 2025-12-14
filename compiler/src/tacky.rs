@@ -40,6 +40,11 @@ pub enum BinaryOp {
     Multiply,
     Divide,
     Remainder,
+    ShiftLeft,
+    ShiftRight,
+    And,
+    Or,
+    Xor,
 }
 
 impl From<ast::BinaryOp> for BinaryOp {
@@ -50,6 +55,11 @@ impl From<ast::BinaryOp> for BinaryOp {
             ast::BinaryOp::Divide => BinaryOp::Divide,
             ast::BinaryOp::Multiply => BinaryOp::Multiply,
             ast::BinaryOp::Remainder => BinaryOp::Remainder,
+            ast::BinaryOp::ShiftLeft => BinaryOp::ShiftLeft,
+            ast::BinaryOp::ShiftRight => BinaryOp::ShiftRight,
+            ast::BinaryOp::And => BinaryOp::And,
+            ast::BinaryOp::Or => BinaryOp::Or,
+            ast::BinaryOp::Xor => BinaryOp::Xor,
         }
     }
 }

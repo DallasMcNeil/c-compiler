@@ -116,6 +116,50 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                 add_token(pos.get(), 1, TokenType::Percent);
                 consume();
             }
+            b'^' => {
+                add_token(pos.get(), 1, TokenType::Caret);
+                consume();
+            }
+            b'|' => {
+                if peek(1).is_some_and(|c| c == b'|') {
+                    add_token(pos.get(), 2, TokenType::TwoPipe);
+                    consume();
+                    consume();
+                } else {
+                    add_token(pos.get(), 1, TokenType::Pipe);
+                    consume();
+                }
+            }
+            b'&' => {
+                if peek(1).is_some_and(|c| c == b'&') {
+                    add_token(pos.get(), 2, TokenType::TwoAmpersand);
+                    consume();
+                    consume();
+                } else {
+                    add_token(pos.get(), 1, TokenType::Ampersand);
+                    consume();
+                }
+            }
+            b'<' => {
+                if peek(1).is_some_and(|c| c == b'<') {
+                    add_token(pos.get(), 2, TokenType::TwoLeftAngle);
+                    consume();
+                    consume();
+                } else {
+                    add_token(pos.get(), 1, TokenType::LeftAngle);
+                    consume();
+                }
+            }
+            b'>' => {
+                if peek(1).is_some_and(|c| c == b'>') {
+                    add_token(pos.get(), 2, TokenType::TwoRightAngle);
+                    consume();
+                    consume();
+                } else {
+                    add_token(pos.get(), 1, TokenType::RightAngle);
+                    consume();
+                }
+            }
             b'-' => {
                 if peek(1).is_some_and(|c| c == b'-') {
                     add_token(pos.get(), 2, TokenType::TwoHyphen);

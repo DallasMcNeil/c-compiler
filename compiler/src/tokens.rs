@@ -1,4 +1,5 @@
-use crate::context::Span;
+use crate::ast;
+
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenType {
@@ -21,17 +22,32 @@ pub enum TokenType {
     Asterisk,
     ForwardSlash,
     Percent,
+    Caret,
+    Ampersand,
+    TwoAmpersand,
+    Pipe,
+    TwoPipe,
+    LeftAngle,
+    TwoLeftAngle,
+    RightAngle,
+    TwoRightAngle,
 }
 
 impl TokenType {
     /// Precedence of a token type, used in parsing
     pub fn precedence(&self) -> u32 {
+        // https://en.cppreference.com/w/c/language/operator_precedence.html
         match self {
             TokenType::Asterisk => 50,
             TokenType::ForwardSlash => 50,
             TokenType::Percent => 50,
             TokenType::Plus => 45,
             TokenType::Hyphen => 45,
+            TokenType::TwoLeftAngle => 40,
+            TokenType::TwoRightAngle => 40,
+            TokenType::Ampersand => 30,
+            TokenType::Caret => 25,
+            TokenType::Pipe => 20,
             _ => 0,
         }
     }
@@ -58,6 +74,15 @@ impl std::fmt::Display for TokenType {
             TokenType::Asterisk => "*",
             TokenType::ForwardSlash => "/",
             TokenType::Percent => "%",
+            TokenType::Caret => "^",
+            TokenType::LeftAngle => "<",
+            TokenType::TwoLeftAngle => "<<",
+            TokenType::RightAngle => ">",
+            TokenType::TwoRightAngle => ">>",
+            TokenType::Ampersand => "&",
+            TokenType::TwoAmpersand => "&&",
+            TokenType::Pipe => "|",
+            TokenType::TwoPipe => "||",
         };
         write!(f, "{}", string)
     }
@@ -72,13 +97,4 @@ pub struct Token {
     pub len: u16,
     /// The byte location of the token in the source file
     pub position: u32,
-}
-
-impl Into<Span> for Token {
-    fn into(self) -> Span {
-        Span {
-            start: self.position,
-            end: self.position + (self.len as u32),
-        }
-    }
 }

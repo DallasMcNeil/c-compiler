@@ -32,6 +32,15 @@ impl Span {
     }
 }
 
+impl From<crate::tokens::Token> for Span {
+    fn from(value: crate::tokens::Token) -> Self {
+        Span {
+            start: value.position,
+            end: value.position + (value.len as u32),
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Context {
     // Compiler status
@@ -80,7 +89,7 @@ impl Context {
             }
             return false;
         }
-        return true;
+        true
     }
 
     pub fn final_status(&self) {

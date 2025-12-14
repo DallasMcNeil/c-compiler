@@ -1,2 +1,2 @@
 cargo build
-./tests/test_compiler ./target/debug/dc --chapter $1 #--stage $2
+./tests/test_compiler ./target/debug/dc --bitwise --chapter $1 #--stage $2
