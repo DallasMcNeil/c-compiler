@@ -11,7 +11,7 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
     let chars = context.source_code.as_bytes();
     let pos: Cell<usize> = Cell::new(0);
     let consume = || pos.set(pos.get() + 1);
-    let consume_n = |n:usize| pos.set(pos.get() + n);
+    let consume_n = |n: usize| pos.set(pos.get() + n);
     let peek = |offset: usize| -> Option<u8> { chars.get(pos.get() + offset).cloned() };
 
     let mut add_token = |pos: usize, len: usize, token_type: TokenType| {
@@ -64,7 +64,11 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                     while peek(len).is_some_and(|c| c.is_ascii_alphanumeric()) {
                         len += 1;
                     }
-                    context.report_error_diagnostic("Invalid identifier".to_string(), start, (pos.get() - start) + len);
+                    context.report_error_diagnostic(
+                        "Invalid identifier".to_string(),
+                        start,
+                        (pos.get() - start) + len,
+                    );
                     consume_n(len);
                 } else {
                     let end = pos.get();
@@ -130,6 +134,16 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                     consume();
                 }
             }
+            b'=' => {
+                if peek(1).is_some_and(|c| c == b'=') {
+                    add_token(pos.get(), 2, TokenType::TwoEqual);
+                    consume();
+                    consume();
+                } else {
+                    add_token(pos.get(), 1, TokenType::Equal);
+                    consume();
+                }
+            }
             b'&' => {
                 if peek(1).is_some_and(|c| c == b'&') {
                     add_token(pos.get(), 2, TokenType::TwoAmpersand);
@@ -140,9 +154,23 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                     consume();
                 }
             }
+            b'!' => {
+                if peek(1).is_some_and(|c| c == b'=') {
+                    add_token(pos.get(), 2, TokenType::BangEqual);
+                    consume();
+                    consume();
+                } else {
+                    add_token(pos.get(), 1, TokenType::Bang);
+                    consume();
+                }
+            }
             b'<' => {
                 if peek(1).is_some_and(|c| c == b'<') {
                     add_token(pos.get(), 2, TokenType::TwoLeftAngle);
+                    consume();
+                    consume();
+                } else if peek(1).is_some_and(|c| c == b'=') {
+                    add_token(pos.get(), 2, TokenType::LeftAngleEqual);
                     consume();
                     consume();
                 } else {
@@ -153,6 +181,10 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
             b'>' => {
                 if peek(1).is_some_and(|c| c == b'>') {
                     add_token(pos.get(), 2, TokenType::TwoRightAngle);
+                    consume();
+                    consume();
+                } else if peek(1).is_some_and(|c| c == b'=') {
+                    add_token(pos.get(), 2, TokenType::RightAngleEqual);
                     consume();
                     consume();
                 } else {

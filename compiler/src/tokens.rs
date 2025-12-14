@@ -1,6 +1,5 @@
 use crate::ast;
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenType {
     Id,
@@ -31,6 +30,12 @@ pub enum TokenType {
     TwoLeftAngle,
     RightAngle,
     TwoRightAngle,
+    Bang,
+    Equal,
+    TwoEqual,
+    BangEqual,
+    LeftAngleEqual,
+    RightAngleEqual,
 }
 
 impl TokenType {
@@ -45,11 +50,52 @@ impl TokenType {
             TokenType::Hyphen => 45,
             TokenType::TwoLeftAngle => 40,
             TokenType::TwoRightAngle => 40,
-            TokenType::Ampersand => 30,
-            TokenType::Caret => 25,
-            TokenType::Pipe => 20,
+            TokenType::LeftAngle => 35,
+            TokenType::RightAngle => 35,
+            TokenType::LeftAngleEqual => 35,
+            TokenType::RightAngleEqual => 35,
+            TokenType::TwoEqual => 30,
+            TokenType::BangEqual => 30,
+            TokenType::Ampersand => 25,
+            TokenType::Caret => 20,
+            TokenType::Pipe => 15,
+            TokenType::TwoAmpersand => 10,
+            TokenType::TwoPipe => 5,
             _ => 0,
         }
+    }
+
+    pub fn ast_binary_op(&self) -> Option<ast::BinaryOp> {
+        Some(match self {
+            TokenType::Asterisk => ast::BinaryOp::Multiply,
+            TokenType::ForwardSlash => ast::BinaryOp::Divide,
+            TokenType::Percent => ast::BinaryOp::Remainder,
+            TokenType::Plus => ast::BinaryOp::Add,
+            TokenType::Hyphen => ast::BinaryOp::Subtract,
+            TokenType::TwoLeftAngle => ast::BinaryOp::ShiftLeft,
+            TokenType::TwoRightAngle => ast::BinaryOp::ShiftRight,
+            TokenType::LeftAngle => ast::BinaryOp::LessThan,
+            TokenType::RightAngle => ast::BinaryOp::MoreThan,
+            TokenType::LeftAngleEqual => ast::BinaryOp::LessOrEqual,
+            TokenType::RightAngleEqual => ast::BinaryOp::MoreOrEqual,
+            TokenType::TwoEqual => ast::BinaryOp::Equal,
+            TokenType::BangEqual => ast::BinaryOp::NotEqual,
+            TokenType::Ampersand => ast::BinaryOp::BitAnd,
+            TokenType::Caret => ast::BinaryOp::Xor,
+            TokenType::Pipe => ast::BinaryOp::BitOr,
+            TokenType::TwoAmpersand => ast::BinaryOp::And,
+            TokenType::TwoPipe => ast::BinaryOp::Or,
+            _ => return None,
+        })
+    }
+
+    pub fn ast_unary_op(&self) -> Option<ast::UnaryOp> {
+        Some(match self {
+            TokenType::Hyphen => ast::UnaryOp::Negate,
+            TokenType::Tilde => ast::UnaryOp::Complement,
+            TokenType::Bang => ast::UnaryOp::Not,
+            _ => return None,
+        })
     }
 }
 
@@ -83,6 +129,12 @@ impl std::fmt::Display for TokenType {
             TokenType::TwoAmpersand => "&&",
             TokenType::Pipe => "|",
             TokenType::TwoPipe => "||",
+            TokenType::Bang => "!",
+            TokenType::Equal => "=",
+            TokenType::TwoEqual => "==",
+            TokenType::BangEqual => "!=",
+            TokenType::LeftAngleEqual => "<=",
+            TokenType::RightAngleEqual => ">=",
         };
         write!(f, "{}", string)
     }

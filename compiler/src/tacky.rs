@@ -16,12 +16,18 @@ pub enum Instruction {
     Unary(UnaryOp, Value, Value),
     Binary(BinaryOp, Value, Value, Value),
     Return(Value),
+    Copy(Value, Value),
+    Jump(String),
+    JumpIfZero(Value, String),
+    JumpIfNotZero(Value, String),
+    Label(String),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum UnaryOp {
     Complement,
     Negate,
+    Not,
 }
 
 impl From<ast::UnaryOp> for UnaryOp {
@@ -29,6 +35,7 @@ impl From<ast::UnaryOp> for UnaryOp {
         match value {
             ast::UnaryOp::Complement => UnaryOp::Complement,
             ast::UnaryOp::Negate => UnaryOp::Negate,
+            ast::UnaryOp::Not => UnaryOp::Not,
         }
     }
 }
@@ -42,9 +49,15 @@ pub enum BinaryOp {
     Remainder,
     ShiftLeft,
     ShiftRight,
-    And,
-    Or,
+    BitAnd,
+    BitOr,
     Xor,
+    Equal,
+    NotEqual,
+    LessThan,
+    MoreThan,
+    LessOrEqual,
+    MoreOrEqual,
 }
 
 impl From<ast::BinaryOp> for BinaryOp {
@@ -57,9 +70,16 @@ impl From<ast::BinaryOp> for BinaryOp {
             ast::BinaryOp::Remainder => BinaryOp::Remainder,
             ast::BinaryOp::ShiftLeft => BinaryOp::ShiftLeft,
             ast::BinaryOp::ShiftRight => BinaryOp::ShiftRight,
-            ast::BinaryOp::And => BinaryOp::And,
-            ast::BinaryOp::Or => BinaryOp::Or,
+            ast::BinaryOp::BitAnd => BinaryOp::BitAnd,
+            ast::BinaryOp::BitOr => BinaryOp::BitOr,
             ast::BinaryOp::Xor => BinaryOp::Xor,
+            ast::BinaryOp::Equal => BinaryOp::Equal,
+            ast::BinaryOp::NotEqual => BinaryOp::NotEqual,
+            ast::BinaryOp::LessThan => BinaryOp::LessThan,
+            ast::BinaryOp::MoreThan => BinaryOp::MoreThan,
+            ast::BinaryOp::LessOrEqual => BinaryOp::LessOrEqual,
+            ast::BinaryOp::MoreOrEqual => BinaryOp::MoreOrEqual,
+            a => panic!("{a:?} is not a TACKY binary op"),
         }
     }
 }

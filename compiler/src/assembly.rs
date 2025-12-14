@@ -1,4 +1,3 @@
-
 use crate::tacky;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -32,6 +31,29 @@ pub enum BinaryOp {
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
+pub enum ConditionCode {
+    E,
+    NE,
+    G,
+    GE,
+    L,
+    LE
+}
+
+impl ConditionCode {
+    fn emit(&self) -> &str {
+        match *self {
+            Self::E => "e",
+            Self::NE => "ne",
+            Self::L => "l",
+            Self::LE => "le",
+            Self::G => "g",
+            Self::GE => "ge",
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Instruction {
     AllocateStack(i32),
     Mov(Operand, Operand),
@@ -41,6 +63,11 @@ pub enum Instruction {
     Idiv(Operand),
     Cdq,
     Ret,
+    Cmp(Operand, Operand),
+    Jmp(String),
+    JmpCc(ConditionCode, String),
+    SetCc(ConditionCode, Operand),
+    Label(String),
 }
 
 impl Instruction {
@@ -68,6 +95,11 @@ impl Instruction {
             Self::Idiv(src) => format!("    idivl {}\n", src.emit()),
             Self::Ret => "    movq %rbp, %rsp\n    popq %rbp\n    ret\n".to_string(),
             Self::Cdq => "    cdq\n".to_string(),
+            Self::JmpCc(code, label) => format!("    j{} .L{}\n",code.emit(), &label),
+            Self::SetCc(code, src) => format!("    set{} {}\n",code.emit(), src.emit_1byte()),
+            Self::Cmp(src1, src2) => format!("    cmpl {}, {}\n",src1.emit(), src2.emit()),
+            Self::Jmp(label) => format!("    jmp .L{}\n", &label),
+            Self::Label(label) => format!(".L{}:\n", &label),
         }
     }
 }
@@ -85,6 +117,15 @@ impl Operand {
         match self {
             Self::Imm(v) => format!("${v}"),
             Self::Reg(r) => r.emit(),
+            Self::Stack(o) => format!("{o}(%rbp)"),
+            Self::Pseudo(_) => panic!("Pseudo register cannot be emitted"),
+        }
+    }
+
+    fn emit_1byte(&self) -> String {
+        match self {
+            Self::Imm(v) => format!("${v}"),
+            Self::Reg(r) => r.emit_1byte(),
             Self::Stack(o) => format!("{o}(%rbp)"),
             Self::Pseudo(_) => panic!("Pseudo register cannot be emitted"),
         }
@@ -117,6 +158,16 @@ impl Reg {
             Self::CL => "%cl".to_string(),
             Self::R10 => "%r10d".to_string(),
             Self::R11 => "%r11d".to_string(),
+        }
+    }
+
+    fn emit_1byte(&self) -> String {
+        match self {
+            Self::AX => "%al".to_string(),
+            Self::DX => "%dl".to_string(),
+            Self::CL => "%cl".to_string(),
+            Self::R10 => "%r10b".to_string(),
+            Self::R11 => "%r11b".to_string(),
         }
     }
 }

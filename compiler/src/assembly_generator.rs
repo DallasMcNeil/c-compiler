@@ -30,12 +30,21 @@ impl<'a> AssemblyGeneratorState<'a> {
         for i in ast.instructions {
             match i {
                 tacky::Instruction::Unary(op, dst, src) => {
-                    instructions.push(Instruction::Mov(src.into(), dst.clone().into()));
-                    let op = match op {
-                        tacky::UnaryOp::Complement => assembly::UnaryOp::Not,
-                        tacky::UnaryOp::Negate => assembly::UnaryOp::Neg,
+                    match op {
+                        tacky::UnaryOp::Complement => {
+                            instructions.push(Instruction::Mov(src.into(), dst.clone().into()));
+                            instructions.push(Instruction::Unary(assembly::UnaryOp::Not, dst.into()));
+                        }
+                        tacky::UnaryOp::Negate =>{
+                            instructions.push(Instruction::Mov(src.into(), dst.clone().into()));
+                            instructions.push(Instruction::Unary(assembly::UnaryOp::Neg, dst.into()));
+                        }
+                        tacky::UnaryOp::Not => {
+                            instructions.push(Instruction::Cmp(Operand::Imm(0), src.into()));
+                            instructions.push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                            instructions.push(Instruction::SetCc(assembly::ConditionCode::E, dst.into()));
+                        } 
                     };
-                    instructions.push(Instruction::Unary(op, dst.into()));
                 }
                 tacky::Instruction::Return(src) => {
                     instructions.push(Instruction::Mov(src.into(), Operand::Reg(Reg::AX)));
@@ -67,7 +76,7 @@ impl<'a> AssemblyGeneratorState<'a> {
                                 dst.into(),
                             ));
                         }
-                        tacky::BinaryOp::And => {
+                        tacky::BinaryOp::BitAnd => {
                             instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
                             instructions.push(Instruction::Binary(
                                 assembly::BinaryOp::And,
@@ -75,7 +84,7 @@ impl<'a> AssemblyGeneratorState<'a> {
                                 dst.into(),
                             ));
                         }
-                        tacky::BinaryOp::Or => {
+                        tacky::BinaryOp::BitOr => {
                             instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
                             instructions.push(Instruction::Binary(
                                 assembly::BinaryOp::Or,
@@ -119,7 +128,54 @@ impl<'a> AssemblyGeneratorState<'a> {
                             instructions.push(Instruction::Idiv(right.into()));
                             instructions.push(Instruction::Mov(Operand::Reg(Reg::DX), dst.into()));
                         }
+                        tacky::BinaryOp::Equal => {
+                            instructions.push(Instruction::Cmp(right.into(), left.into()));
+                            instructions.push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                            instructions.push(Instruction::SetCc(assembly::ConditionCode::E, dst.into()));
+                        }
+                        tacky::BinaryOp::NotEqual => {
+                            instructions.push(Instruction::Cmp(right.into(), left.into()));
+                            instructions.push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                            instructions.push(Instruction::SetCc(assembly::ConditionCode::NE, dst.into()));
+                        }
+                        tacky::BinaryOp::LessThan => {
+                            instructions.push(Instruction::Cmp(right.into(), left.into()));
+                            instructions.push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                            instructions.push(Instruction::SetCc(assembly::ConditionCode::L, dst.into()));
+                        }
+                        tacky::BinaryOp::LessOrEqual => {
+                            instructions.push(Instruction::Cmp(right.into(), left.into()));
+                            instructions.push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                            instructions.push(Instruction::SetCc(assembly::ConditionCode::LE, dst.into()));
+                        }
+                        tacky::BinaryOp::MoreThan => {
+                            instructions.push(Instruction::Cmp(right.into(), left.into()));
+                            instructions.push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                            instructions.push(Instruction::SetCc(assembly::ConditionCode::G, dst.into()));
+                        }
+                        tacky::BinaryOp::MoreOrEqual => {
+                            instructions.push(Instruction::Cmp(right.into(), left.into()));
+                            instructions.push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                            instructions.push(Instruction::SetCc(assembly::ConditionCode::GE, dst.into()));
+                        }
                     };
+                },
+                tacky::Instruction::Jump(label) => {
+                    instructions.push(Instruction::Jmp(label))
+                }
+                tacky::Instruction::JumpIfZero(value, label) => {
+                    instructions.push(Instruction::Cmp(Operand::Imm(0), value.into()));
+                    instructions.push(Instruction::JmpCc(assembly::ConditionCode::E, label));
+                }
+                tacky::Instruction::JumpIfNotZero(value, label) => {
+                    instructions.push(Instruction::Cmp(Operand::Imm(0), value.into()));
+                    instructions.push(Instruction::JmpCc(assembly::ConditionCode::NE, label));
+                }
+                tacky::Instruction::Copy(src, dst) => {
+                    instructions.push(Instruction::Mov(src.into(), dst.into()));
+                }
+                tacky::Instruction::Label(label) => {
+                    instructions.push(Instruction::Label(label));
                 }
             }
         }
@@ -151,6 +207,9 @@ impl<'a> AssemblyGeneratorState<'a> {
                     Instruction::AllocateStack(_) => {}
                     Instruction::Cdq => {}
                     Instruction::Ret => {}
+                    Instruction::Jmp(_) => {}
+                    Instruction::JmpCc(_, _) => {}
+                    Instruction::Label(_) => {}
                     Instruction::Mov(src, dst) => {
                         replace(src);
                         replace(dst);
@@ -163,6 +222,13 @@ impl<'a> AssemblyGeneratorState<'a> {
                         replace(src2);
                     }
                     Instruction::Idiv(src) => {
+                        replace(src);
+                    }
+                    Instruction::Cmp(src, dst) => {
+                        replace(src);
+                        replace(dst);
+                    }
+                    Instruction::SetCc(_, src) => {
                         replace(src);
                     }
                     Instruction::Movb(_, _) => {
@@ -192,6 +258,15 @@ impl<'a> AssemblyGeneratorState<'a> {
                         f.instructions
                             .push(Instruction::Mov(Operand::Reg(Reg::R10), dst));
                     }
+                    // Cmp can't be between stack addresses
+                    Instruction::Cmp(src, dst)
+                        if matches!(src, Operand::Stack(_)) && matches!(dst, Operand::Stack(_)) =>
+                    {
+                        f.instructions
+                            .push(Instruction::Mov(src, Operand::Reg(Reg::R10)));
+                        f.instructions
+                            .push(Instruction::Cmp(Operand::Reg(Reg::R10), dst));
+                    }
                     // Divides can't use immediate values as src
                     Instruction::Idiv(src) if matches!(src, Operand::Imm(_)) => {
                         f.instructions
@@ -199,9 +274,20 @@ impl<'a> AssemblyGeneratorState<'a> {
                         f.instructions
                             .push(Instruction::Idiv(Operand::Reg(Reg::R10)));
                     }
+                    // Cmp can't use immediate as second src
+                    Instruction::Cmp(src1, src2) if matches!(src2, Operand::Imm(_)) => {
+                        f.instructions
+                            .push(Instruction::Mov(src2, Operand::Reg(Reg::R10)));
+                        f.instructions
+                            .push(Instruction::Cmp(src1, Operand::Reg(Reg::R10)));
+                    }
                     // Add, Sub, Or, And, Xor, operands can't both be on stack
                     Instruction::Binary(op, src, dst)
-                        if (op == assembly::BinaryOp::Add || op == assembly::BinaryOp::Sub || op == assembly::BinaryOp::And || op == assembly::BinaryOp::Or || op == assembly::BinaryOp::Xor)
+                        if (op == assembly::BinaryOp::Add
+                            || op == assembly::BinaryOp::Sub
+                            || op == assembly::BinaryOp::And
+                            || op == assembly::BinaryOp::Or
+                            || op == assembly::BinaryOp::Xor)
                             && matches!(src, Operand::Stack(_))
                             && matches!(dst, Operand::Stack(_)) =>
                     {
@@ -212,9 +298,10 @@ impl<'a> AssemblyGeneratorState<'a> {
                     }
                     // Sal, Sar must use CL for src if not a immediate
                     Instruction::Binary(op, src, dst)
-                        if (op == assembly::BinaryOp::Sal || op == assembly::BinaryOp::Sar) && !matches!(src, assembly::Operand::Imm(_)) => 
+                        if (op == assembly::BinaryOp::Sal || op == assembly::BinaryOp::Sar)
+                            && !matches!(src, assembly::Operand::Imm(_)) =>
                     {
-                        // TODO: What if immediate is over 255? 
+                        // TODO: What if immediate is over 255?
                         // What if value in memory/register is more than 255?
                         // I think this may break
                         f.instructions

@@ -106,56 +106,34 @@ impl<'a> ParserState<'a> {
 
         while token.token_type.precedence() >= min_prec {
             match token.token_type {
-                TokenType::Plus => {
+                t if matches!(
+                    t,
+                    TokenType::Plus
+                        | TokenType::Hyphen
+                        | TokenType::Asterisk
+                        | TokenType::ForwardSlash
+                        | TokenType::Percent
+                        | TokenType::TwoLeftAngle
+                        | TokenType::TwoRightAngle
+                        | TokenType::Caret
+                        | TokenType::Pipe
+                        | TokenType::Ampersand
+                        | TokenType::TwoEqual
+                        | TokenType::BangEqual
+                        | TokenType::LeftAngleEqual
+                        | TokenType::RightAngleEqual
+                        | TokenType::LeftAngle
+                        | TokenType::RightAngle
+                        | TokenType::TwoAmpersand
+                        | TokenType::TwoPipe
+                ) =>
+                {
                     self.take_token();
                     let right = self.parse_expr(token.token_type.precedence() + 1)?;
-                    left = Box::new(ast::Expr::Binary(ast::BinaryOp::Add, left, right));
+                    let op = t.ast_binary_op().expect("Token is not a binary op");
+                    left = Box::new(ast::Expr::Binary(op, left, right));
                 }
-                TokenType::Hyphen => {
-                    self.take_token();
-                    let right = self.parse_expr(token.token_type.precedence() + 1)?;
-                    left = Box::new(ast::Expr::Binary(ast::BinaryOp::Subtract, left, right));
-                }
-                TokenType::Asterisk => {
-                    self.take_token();
-                    let right = self.parse_expr(token.token_type.precedence() + 1)?;
-                    left = Box::new(ast::Expr::Binary(ast::BinaryOp::Multiply, left, right));
-                }
-                TokenType::ForwardSlash => {
-                    self.take_token();
-                    let right = self.parse_expr(token.token_type.precedence() + 1)?;
-                    left = Box::new(ast::Expr::Binary(ast::BinaryOp::Divide, left, right));
-                }
-                TokenType::Percent => {
-                    self.take_token();
-                    let right = self.parse_expr(token.token_type.precedence() + 1)?;
-                    left = Box::new(ast::Expr::Binary(ast::BinaryOp::Remainder, left, right));
-                }
-                TokenType::TwoLeftAngle => {
-                    self.take_token();
-                    let right = self.parse_expr(token.token_type.precedence() + 1)?;
-                    left = Box::new(ast::Expr::Binary(ast::BinaryOp::ShiftLeft, left, right));
-                }
-                TokenType::TwoRightAngle => {
-                    self.take_token();
-                    let right = self.parse_expr(token.token_type.precedence() + 1)?;
-                    left = Box::new(ast::Expr::Binary(ast::BinaryOp::ShiftRight, left, right));
-                }
-                TokenType::Caret => {
-                    self.take_token();
-                    let right = self.parse_expr(token.token_type.precedence() + 1)?;
-                    left = Box::new(ast::Expr::Binary(ast::BinaryOp::Xor, left, right));
-                }
-                TokenType::Pipe => {
-                    self.take_token();
-                    let right = self.parse_expr(token.token_type.precedence() + 1)?;
-                    left = Box::new(ast::Expr::Binary(ast::BinaryOp::Or, left, right));
-                }
-                TokenType::Ampersand => {
-                    self.take_token();
-                    let right = self.parse_expr(token.token_type.precedence() + 1)?;
-                    left = Box::new(ast::Expr::Binary(ast::BinaryOp::And, left, right));
-                }
+
                 _ => break,
             }
 
@@ -173,18 +151,15 @@ impl<'a> ParserState<'a> {
         })?;
 
         match token.token_type {
+            t if matches!(t, TokenType::Tilde | TokenType::Hyphen | TokenType::Bang) => {
+                let expr = self.parse_factor()?;
+                let op = t.ast_unary_op().expect("Token is not a unary op");
+                Ok(Box::new(ast::Expr::Unary(op, expr)))
+            }
             TokenType::LeftParen => {
                 let expr = self.parse_expr(0)?;
                 self.expect_token(TokenType::RightParen)?;
                 Ok(expr)
-            }
-            TokenType::Tilde => {
-                let expr = self.parse_factor()?;
-                Ok(Box::new(ast::Expr::Unary(ast::UnaryOp::Complement, expr)))
-            }
-            TokenType::Hyphen => {
-                let expr = self.parse_factor()?;
-                Ok(Box::new(ast::Expr::Unary(ast::UnaryOp::Negate, expr)))
             }
             TokenType::IntConstant => {
                 let int_str = self.context.token_string(token);

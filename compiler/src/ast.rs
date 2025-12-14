@@ -27,7 +27,9 @@ pub enum Expr {
 pub enum UnaryOp {
     Complement,
     Negate,
+    Not,
 }
+
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum BinaryOp {
     Add,
@@ -35,9 +37,17 @@ pub enum BinaryOp {
     Multiply,
     Divide,
     Remainder,
-    And,
-    Or,
+    BitAnd,
+    BitOr,
     Xor,
     ShiftLeft,
     ShiftRight,
+    Equal,
+    NotEqual,
+    LessThan,
+    MoreThan,
+    LessOrEqual,
+    MoreOrEqual,
+    And,
+    Or,
 }

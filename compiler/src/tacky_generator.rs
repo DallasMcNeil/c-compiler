@@ -6,6 +6,7 @@ pub fn generate(context: &Context, ast: &ast::Program) -> tacky::Program {
         context,
         current_instructions: vec![],
         temporary_counter: 0,
+        label_counter: 0,
     };
     generator.generate_program(ast)
 }
@@ -14,6 +15,7 @@ struct TackyGeneratorState<'a> {
     context: &'a Context,
     current_instructions: Vec<tacky::Instruction>,
     temporary_counter: usize,
+    label_counter: usize,
 }
 
 impl<'a> TackyGeneratorState<'a> {
@@ -25,6 +27,12 @@ impl<'a> TackyGeneratorState<'a> {
         let name = format!("temp.{}", self.temporary_counter);
         self.temporary_counter += 1;
         tacky::Value::Var(name)
+    }
+
+    fn make_label(&mut self, debug_name:&str) -> String {
+        let name = format!("{}.{}", self.label_counter, debug_name);
+        self.label_counter += 1;
+        name
     }
 
     fn generate_program(&mut self, ast: &ast::Program) -> tacky::Program {
@@ -57,6 +65,42 @@ impl<'a> TackyGeneratorState<'a> {
                 let dst = self.make_temporary();
                 let op = (*op).into();
                 self.emit_instruction(tacky::Instruction::Unary(op, dst.clone(), src));
+                dst
+            }
+            ast::Expr::Binary(ast::BinaryOp::And, left, right) => {
+                // Shortcut AND
+                let dst = self.make_temporary();
+                let base_label = self.make_label("AND");
+                let false_label = format!("{base_label}.false"); 
+                let end_label = format!("{base_label}.end"); 
+
+                let left = self.generate_expr(left);
+                self.emit_instruction(tacky::Instruction::JumpIfZero(left, false_label.clone()));
+                let right = self.generate_expr(right);
+                self.emit_instruction(tacky::Instruction::JumpIfZero(right, false_label.clone()));
+                self.emit_instruction(tacky::Instruction::Copy(tacky::Value::Constant(1), dst.clone()));
+                self.emit_instruction(tacky::Instruction::Jump(end_label.clone()));
+                self.emit_instruction(tacky::Instruction::Label(false_label.clone()));
+                self.emit_instruction(tacky::Instruction::Copy(tacky::Value::Constant(0), dst.clone()));
+                self.emit_instruction(tacky::Instruction::Label(end_label.clone()));
+                dst
+            }
+            ast::Expr::Binary(ast::BinaryOp::Or, left, right) => {
+                // Shortcut OR
+                let dst = self.make_temporary();
+                let base_label = self.make_label("OR");
+                let true_label = format!("{base_label}.true"); 
+                let end_label = format!("{base_label}.end"); 
+
+                let left = self.generate_expr(left);
+                self.emit_instruction(tacky::Instruction::JumpIfNotZero(left, true_label.clone()));
+                let right = self.generate_expr(right);
+                self.emit_instruction(tacky::Instruction::JumpIfNotZero(right, true_label.clone()));
+                self.emit_instruction(tacky::Instruction::Copy(tacky::Value::Constant(0), dst.clone()));
+                self.emit_instruction(tacky::Instruction::Jump(end_label.clone()));
+                self.emit_instruction(tacky::Instruction::Label(true_label.clone()));
+                self.emit_instruction(tacky::Instruction::Copy(tacky::Value::Constant(1), dst.clone()));
+                self.emit_instruction(tacky::Instruction::Label(end_label.clone()));
                 dst
             }
             ast::Expr::Binary(op, left, right) => {

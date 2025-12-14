@@ -1,3 +1,3 @@
 cargo build
-cargo run --bin dc -- $1
+cargo run --bin dc -- $@ 
 
