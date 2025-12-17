@@ -50,6 +50,8 @@ pub struct Context {
     pub file_path: PathBuf,
     pub source_code: String,
     pub line_starts: Vec<u32>,
+    // Other
+    pub unique_counter: AtomicUsize,
 }
 
 impl Context {
@@ -76,6 +78,7 @@ impl Context {
             file_path: source_file,
             source_code: source,
             line_starts,
+            unique_counter: AtomicUsize::new(0),
         })
     }
 
@@ -155,6 +158,10 @@ impl Context {
     pub fn report_warn_messages(&self, message: String) {
         self.warnings.fetch_add(1, Ordering::SeqCst);
         eprintln!("{YELLOW}WARN{CLEAR}: {}", message);
+    }
+
+    pub fn unique_number(&self) -> usize {
+        self.unique_counter.fetch_add(1, Ordering::SeqCst)
     }
 
     /// Get the corresponding line and column for a position

@@ -61,6 +61,7 @@ impl TokenType {
             TokenType::Pipe => 15,
             TokenType::TwoAmpersand => 10,
             TokenType::TwoPipe => 5,
+            TokenType::Equal => 1,
             _ => 0,
         }
     }

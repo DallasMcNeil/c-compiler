@@ -52,6 +52,12 @@ impl<'a> ParserState<'a> {
         Ok(actual)
     }
 
+    fn peek_any(&mut self) -> CompilerResult<Token> {
+        self.peek_token(0).ok_or_else(|| {
+            CompilerError::new_message("Unexpected EOF".to_string())
+        })
+    }
+
     fn expect_eof(&mut self) -> CompilerResult<()> {
         if let Some(t) = self.take_token() {
             return Err(CompilerError::new_diagnostic(
@@ -84,17 +90,67 @@ impl<'a> ParserState<'a> {
         self.expect_token(TokenType::Void)?;
         self.expect_token(TokenType::RightParen)?;
         self.expect_token(TokenType::LeftBrace)?;
+
+        let mut items = vec![];
+        while self.peek_any()?.token_type != TokenType::RightBrace {
+            items.push(self.parse_block_item()?);
+        }
+
         // TODO: This might be where we go to EOL or semicolon and try parsing the next statement
-        let body = self.parse_stmt()?;
         self.expect_token(TokenType::RightBrace)?;
-        Ok(ast::FnDef { id, body })
+        Ok(ast::FnDef { id:self.context.token_string(id).to_string(), body: items })
+    }
+
+    fn parse_block_item(&mut self) -> CompilerResult<ast::BlockItem> {
+        let token = self.peek_any()?;
+        if token.token_type == TokenType::Int {
+            let declaration = self.parse_declaration()?;
+            Ok(ast::BlockItem::Declaration(declaration))
+        } else {
+            let stmt = self.parse_stmt()?;
+            Ok(ast::BlockItem::Stmt(stmt))
+        }
+    }
+
+    fn parse_declaration(&mut self) -> CompilerResult<ast::Declaration> {
+        self.expect_token(TokenType::Int)?;
+        let id = self.expect_token(TokenType::Id)?;
+        if self.peek_token(0).is_some_and(|t| t.token_type == TokenType::Equal) {
+            self.take_token();
+            let expr = self.parse_expr(0)?;
+            self.expect_token(TokenType::SemiColon)?;
+            Ok(ast::Declaration {
+                name: self.context.token_string(id).to_string(),
+                expr: Some(expr),
+            })
+        } else {
+            self.expect_token(TokenType::SemiColon)?;
+            Ok(ast::Declaration {
+                name: self.context.token_string(id).to_string(),
+                expr: None,
+            })
+        }
     }
 
     fn parse_stmt(&mut self) -> CompilerResult<ast::Stmt> {
-        self.expect_token(TokenType::Return)?;
-        let expr = self.parse_expr(0)?;
-        self.expect_token(TokenType::SemiColon)?;
-        Ok(ast::Stmt::Return(expr))
+        let token = self.peek_any()?;
+        match token.token_type {
+            TokenType::Return => {
+                self.take_token();
+                let expr = self.parse_expr(0)?;
+                self.expect_token(TokenType::SemiColon)?;
+                Ok(ast::Stmt::Return(expr))
+            }
+            TokenType::SemiColon => {
+                self.take_token();
+                Ok(ast::Stmt::Null)
+            }
+            _ => {
+                let expr = self.parse_expr(0)?;
+                self.expect_token(TokenType::SemiColon)?;
+                Ok(ast::Stmt::Expr(expr))
+            }
+        }
     }
 
     fn parse_expr(&mut self, min_prec: u32) -> CompilerResult<Box<ast::Expr>> {
@@ -129,11 +185,15 @@ impl<'a> ParserState<'a> {
                 ) =>
                 {
                     self.take_token();
-                    let right = self.parse_expr(token.token_type.precedence() + 1)?;
+                    let right = self.parse_expr(token.token_type.precedence() + 1)?; // Left associative
                     let op = t.ast_binary_op().expect("Token is not a binary op");
                     left = Box::new(ast::Expr::Binary(op, left, right));
                 }
-
+                TokenType::Equal => {
+                    self.take_token();
+                    let right = self.parse_expr(token.token_type.precedence())?; // Right associative
+                    left = Box::new(ast::Expr::Assignment(left, right));
+                }
                 _ => break,
             }
 
@@ -161,6 +221,10 @@ impl<'a> ParserState<'a> {
                 self.expect_token(TokenType::RightParen)?;
                 Ok(expr)
             }
+            TokenType::Id => {
+                let id = self.context.token_string(token).to_string();
+                Ok(Box::new(ast::Expr::Var(id)))
+            }
             TokenType::IntConstant => {
                 let int_str = self.context.token_string(token);
                 let int = int_str.parse().map_err(|e| {
@@ -168,7 +232,6 @@ impl<'a> ParserState<'a> {
                 })?;
                 Ok(Box::new(ast::Expr::Constant(int)))
             }
-
             _ => Err(CompilerError::new_diagnostic(
                 "Unexpected token, does not form a valid expression".to_string(),
                 token,

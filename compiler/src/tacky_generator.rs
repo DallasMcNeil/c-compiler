@@ -5,8 +5,6 @@ pub fn generate(context: &Context, ast: &ast::Program) -> tacky::Program {
     let mut generator = TackyGeneratorState {
         context,
         current_instructions: vec![],
-        temporary_counter: 0,
-        label_counter: 0,
     };
     generator.generate_program(ast)
 }
@@ -14,8 +12,6 @@ pub fn generate(context: &Context, ast: &ast::Program) -> tacky::Program {
 struct TackyGeneratorState<'a> {
     context: &'a Context,
     current_instructions: Vec<tacky::Instruction>,
-    temporary_counter: usize,
-    label_counter: usize,
 }
 
 impl<'a> TackyGeneratorState<'a> {
@@ -24,14 +20,14 @@ impl<'a> TackyGeneratorState<'a> {
     }
 
     fn make_temporary(&mut self) -> tacky::Value {
-        let name = format!("temp.{}", self.temporary_counter);
-        self.temporary_counter += 1;
+        let id = self.context.unique_number();
+        let name = format!("temp.{}", id);
         tacky::Value::Var(name)
     }
 
     fn make_label(&mut self, debug_name:&str) -> String {
-        let name = format!("{}.{}", self.label_counter, debug_name);
-        self.label_counter += 1;
+        let id = self.context.unique_number();
+        let name = format!("{}.{}", id, debug_name);
         name
     }
 
@@ -41,19 +37,41 @@ impl<'a> TackyGeneratorState<'a> {
     }
 
     fn generate_fn(&mut self, ast: &ast::FnDef) -> tacky::FnDef {
-        let id = self.context.token_string(ast.id).to_string();
-        self.generate_stmt(&ast.body);
+        for i in ast.body.iter() {
+            self.generate_block_item(i);
+        }
+        // Emit 0 in case return wasn't emitted
+        self.emit_instruction(tacky::Instruction::Return(tacky::Value::Constant(0)));
+
         let mut instructions = vec![];
         std::mem::swap(&mut self.current_instructions, &mut instructions);
-        tacky::FnDef { id, instructions }
+        tacky::FnDef { id: ast.id.clone(), instructions }
+    }
+
+    fn generate_block_item(&mut self, ast: &ast::BlockItem) {
+        match ast {
+            ast::BlockItem::Declaration(d) => {
+                if let Some(e) = d.expr.as_ref() {
+                    let right = self.generate_expr(e);
+                    self.emit_instruction(tacky::Instruction::Copy(right, tacky::Value::Var(d.name.clone())));
+                }
+            }
+            ast::BlockItem::Stmt(s) => {
+                self.generate_stmt(s);
+            }
+        }
     }
 
     fn generate_stmt(&mut self, ast: &ast::Stmt) {
         match ast {
+            ast::Stmt::Expr(e) => {
+                self.generate_expr(e);
+            }
             ast::Stmt::Return(v) => {
                 let value = self.generate_expr(v);
                 self.emit_instruction(tacky::Instruction::Return(value));
             }
+            ast::Stmt::Null => {}
         }
     }
 
@@ -110,6 +128,18 @@ impl<'a> TackyGeneratorState<'a> {
                 let op = (*op).into();
                 self.emit_instruction(tacky::Instruction::Binary(op, dst.clone(), left, right));
                 dst
+            }
+            ast::Expr::Assignment(left, right) => {
+                if let ast::Expr::Var(v) = left.as_ref() {
+                    let right = self.generate_expr(right);
+                    self.emit_instruction(tacky::Instruction::Copy(right, tacky::Value::Var(v.clone())));
+                    tacky::Value::Var(v.clone())
+                } else {
+                    panic!("Can't assign to expression that isn't a variable!");
+                }
+            }
+            ast::Expr::Var(v) => {
+                tacky::Value::Var(v.clone())
             }
         }
     }

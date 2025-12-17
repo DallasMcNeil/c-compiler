@@ -5,6 +5,7 @@ mod context;
 mod error;
 mod lexer;
 mod parser;
+mod semantic_analysis;
 mod tacky;
 mod tacky_generator;
 mod tokens;
@@ -23,10 +24,13 @@ struct Args {
     /// Lex and parse the program
     #[arg(long)]
     parse: bool,
-    /// Lex, parse and do TACKY IR generation for the program
+    /// Lex, parse, and validate the program 
+    #[arg(long)]
+    validate: bool,
+    /// Lex, parse, validate and do TACKY IR generation for the program
     #[arg(long)]
     tacky: bool,
-    /// Lex, parse, TACKY IR and assembly code generation for the program
+    /// Lex, parse, validate, TACKY IR and assembly code generation for the program
     #[arg(long)]
     codegen: bool,
     /// Source C file to compile
@@ -60,6 +64,16 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     if args.parse {
+        dbg!(ast);
+        return ExitCode::SUCCESS;
+    }
+
+    let ast = semantic_analysis::validate(&context, ast);
+    if !context.check_status() {
+        println!("Failed to validate program");
+        return ExitCode::FAILURE;
+    }
+    if args.validate {
         dbg!(ast);
         return ExitCode::SUCCESS;
     }

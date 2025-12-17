@@ -1,3 +1,7 @@
 int main(void) {
-    return (2 << (100/20)) || 10 + 20; 
+    int a;
+    a = 389 * 12090;
+    int b = 34894;
+    int b = 1000;
+    return a + b; 
 }

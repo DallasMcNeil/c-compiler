@@ -7,20 +7,36 @@ pub struct Program {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct FnDef {
-    pub id: tokens::Token,
-    pub body: Stmt,
+    pub id: String,
+    pub body: Vec<BlockItem>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum BlockItem {
+    Stmt(Stmt),
+    Declaration(Declaration),
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Stmt {
     Return(Box<Expr>),
+    Expr(Box<Expr>),
+    Null
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Declaration {
+    pub name: String,
+    pub expr: Option<Box<Expr>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Expr {
     Constant(i32),
+    Var(String),
     Unary(UnaryOp, Box<Expr>),
     Binary(BinaryOp, Box<Expr>, Box<Expr>),
+    Assignment(Box<Expr>, Box<Expr>),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]

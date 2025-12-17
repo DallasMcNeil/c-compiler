@@ -13,6 +13,9 @@ struct Args {
     /// Lex and parse the program
     #[arg(long)]
     parse: bool,
+    /// Lex, parse, and validate the program 
+    #[arg(long)]
+    validate: bool,
     /// Lex, parse and do TACKY IR generation for the program
     #[arg(long)]
     tacky: bool,
@@ -66,6 +69,8 @@ fn main() -> ExitCode {
         dcc_command.arg("--lex");
     } else if args.parse {
         dcc_command.arg("--parse");
+    } else if args.validate {
+        dcc_command.arg("--validate");
     } else if args.tacky {
         dcc_command.arg("--tacky");
     } else if args.codegen {
@@ -82,7 +87,7 @@ fn main() -> ExitCode {
         return ExitCode::from(status.code().unwrap_or(1) as u8);
     }
 
-    if args.lex || args.parse || args.codegen || args.tacky {
+    if args.lex || args.parse || args.validate || args.codegen || args.tacky {
         return ExitCode::from(0);
     }
 
