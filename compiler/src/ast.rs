@@ -21,7 +21,7 @@ pub enum BlockItem {
 pub enum Stmt {
     Return(Box<Expr>),
     Expr(Box<Expr>),
-    Null
+    Null,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -41,6 +41,10 @@ pub enum Expr {
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum UnaryOp {
+    IncrementPre,
+    IncrementPost,
+    DecrementPre,
+    DecrementPost,
     Complement,
     Negate,
     Not,

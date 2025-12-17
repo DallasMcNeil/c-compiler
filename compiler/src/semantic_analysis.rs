@@ -1,8 +1,7 @@
-
 use std::collections::HashMap;
 
-use crate::context::Context;
 use crate::ast;
+use crate::context::Context;
 
 pub fn validate(context: &Context, mut ast: ast::Program) -> ast::Program {
     let mut generator = AnalysisState {
@@ -21,7 +20,7 @@ struct AnalysisState<'a> {
 }
 
 impl<'a> AnalysisState<'a> {
-    fn validate(&mut self, ast:&mut ast::Program) {
+    fn validate(&mut self, ast: &mut ast::Program) {
         for f in ast.fns.iter_mut() {
             // Clear variable map for each function
             self.variable_map = HashMap::new();
@@ -30,29 +29,31 @@ impl<'a> AnalysisState<'a> {
                     ast::BlockItem::Declaration(d) => {
                         self.resolve_declaration(d);
                     }
-                    ast::BlockItem::Stmt(s) => {
-                        match s {
-                            ast::Stmt::Expr(e) => {
-                                self.resolve_expr(e);
-                            }
-                            ast::Stmt::Return(e) => {
-                                self.resolve_expr(e);
-                            }
-                            ast::Stmt::Null => {}
+                    ast::BlockItem::Stmt(s) => match s {
+                        ast::Stmt::Expr(e) => {
+                            self.resolve_expr(e);
                         }
-                    }
+                        ast::Stmt::Return(e) => {
+                            self.resolve_expr(e);
+                        }
+                        ast::Stmt::Null => {}
+                    },
                 }
             }
         }
     }
 
-    fn resolve_declaration(&mut self, declaration:&mut ast::Declaration) {
+    fn resolve_declaration(&mut self, declaration: &mut ast::Declaration) {
         if self.variable_map.contains_key(&declaration.name) {
-            self.context.report_error_message(format!("Variable '{}' is already declared", &declaration.name));
+            self.context.report_error_message(format!(
+                "Variable '{}' is already declared",
+                &declaration.name
+            ));
             return;
         }
         let temporary = self.make_temporary(&declaration.name);
-        self.variable_map.insert(declaration.name.clone(), temporary.clone());
+        self.variable_map
+            .insert(declaration.name.clone(), temporary.clone());
         if let Some(e) = declaration.expr.as_mut() {
             self.resolve_expr(e);
         }
@@ -64,7 +65,8 @@ impl<'a> AnalysisState<'a> {
             ast::Expr::Assignment(left, right) => {
                 if !matches!(left.as_ref(), ast::Expr::Var(_)) {
                     // TODO: Would greatly benefit for span for each expression here
-                    self.context.report_error_message("Cannot assign to expression".to_string());
+                    self.context
+                        .report_error_message("Cannot assign to expression".to_string());
                 }
                 self.resolve_expr(left);
                 self.resolve_expr(right);
@@ -76,22 +78,20 @@ impl<'a> AnalysisState<'a> {
             ast::Expr::Unary(_, src) => {
                 self.resolve_expr(src);
             }
-            ast::Expr::Var(var) => {
-                match self.variable_map.get(var) {
-                    None => {
-                        self.context.report_error_message(format!("Variable '{}' is not defined yet", &var));
-                    } 
-                    Some(v) => {
-                        *var = v.clone();
-                    }
+            ast::Expr::Var(var) => match self.variable_map.get(var) {
+                None => {
+                    self.context
+                        .report_error_message(format!("Variable '{}' is not defined yet", &var));
                 }
-            }
+                Some(v) => {
+                    *var = v.clone();
+                }
+            },
             ast::Expr::Constant(_) => {}
         }
     }
 
-    fn make_temporary(&mut self, id:&str) -> String {
+    fn make_temporary(&mut self, id: &str) -> String {
         format!("{}.{}", id, self.context.unique_number())
     }
-
 }

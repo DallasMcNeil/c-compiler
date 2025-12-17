@@ -36,6 +36,7 @@ impl From<ast::UnaryOp> for UnaryOp {
             ast::UnaryOp::Complement => UnaryOp::Complement,
             ast::UnaryOp::Negate => UnaryOp::Negate,
             ast::UnaryOp::Not => UnaryOp::Not,
+            v => panic!("'{v:?}' is not a TACKY unary op"),
         }
     }
 }

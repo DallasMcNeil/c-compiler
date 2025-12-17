@@ -37,7 +37,7 @@ pub enum ConditionCode {
     G,
     GE,
     L,
-    LE
+    LE,
 }
 
 impl ConditionCode {
@@ -95,9 +95,9 @@ impl Instruction {
             Self::Idiv(src) => format!("    idivl {}\n", src.emit()),
             Self::Ret => "    movq %rbp, %rsp\n    popq %rbp\n    ret\n".to_string(),
             Self::Cdq => "    cdq\n".to_string(),
-            Self::JmpCc(code, label) => format!("    j{} .L{}\n",code.emit(), &label),
-            Self::SetCc(code, src) => format!("    set{} {}\n",code.emit(), src.emit_1byte()),
-            Self::Cmp(src1, src2) => format!("    cmpl {}, {}\n",src1.emit(), src2.emit()),
+            Self::JmpCc(code, label) => format!("    j{} .L{}\n", code.emit(), &label),
+            Self::SetCc(code, src) => format!("    set{} {}\n", code.emit(), src.emit_1byte()),
+            Self::Cmp(src1, src2) => format!("    cmpl {}, {}\n", src1.emit(), src2.emit()),
             Self::Jmp(label) => format!("    jmp .L{}\n", &label),
             Self::Label(label) => format!(".L{}:\n", &label),
         }

@@ -24,7 +24,7 @@ struct Args {
     /// Lex and parse the program
     #[arg(long)]
     parse: bool,
-    /// Lex, parse, and validate the program 
+    /// Lex, parse, and validate the program
     #[arg(long)]
     validate: bool,
     /// Lex, parse, validate and do TACKY IR generation for the program

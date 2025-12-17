@@ -36,13 +36,22 @@ pub enum TokenType {
     BangEqual,
     LeftAngleEqual,
     RightAngleEqual,
+    TwoPlus,
 }
+
+// Precedence of ++ and -- is different depending on prefix or postfix
+// We want to manually specify those values here
+pub const PREFIX_INCREMENT_PRECEDENCE: u32 = 55;
+pub const PREFIX_DECREMENT_PRECEDENCE: u32 = 55;
+pub const UNARY_PRECEDENCE: u32 = 55;
 
 impl TokenType {
     /// Precedence of a token type, used in parsing
     pub fn precedence(&self) -> u32 {
         // https://en.cppreference.com/w/c/language/operator_precedence.html
         match self {
+            TokenType::TwoPlus => 60,   // Postfix
+            TokenType::TwoHyphen => 60, // Postfix
             TokenType::Asterisk => 50,
             TokenType::ForwardSlash => 50,
             TokenType::Percent => 50,
@@ -92,6 +101,8 @@ impl TokenType {
 
     pub fn ast_unary_op(&self) -> Option<ast::UnaryOp> {
         Some(match self {
+            TokenType::TwoHyphen => ast::UnaryOp::DecrementPre,
+            TokenType::TwoPlus => ast::UnaryOp::IncrementPre,
             TokenType::Hyphen => ast::UnaryOp::Negate,
             TokenType::Tilde => ast::UnaryOp::Complement,
             TokenType::Bang => ast::UnaryOp::Not,
@@ -118,6 +129,7 @@ impl std::fmt::Display for TokenType {
             TokenType::Hyphen => "-",
             TokenType::TwoHyphen => "--",
             TokenType::Plus => "+",
+            TokenType::TwoPlus => "++",
             TokenType::Asterisk => "*",
             TokenType::ForwardSlash => "/",
             TokenType::Percent => "%",

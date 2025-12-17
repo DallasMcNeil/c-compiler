@@ -33,17 +33,21 @@ impl<'a> AssemblyGeneratorState<'a> {
                     match op {
                         tacky::UnaryOp::Complement => {
                             instructions.push(Instruction::Mov(src.into(), dst.clone().into()));
-                            instructions.push(Instruction::Unary(assembly::UnaryOp::Not, dst.into()));
+                            instructions
+                                .push(Instruction::Unary(assembly::UnaryOp::Not, dst.into()));
                         }
-                        tacky::UnaryOp::Negate =>{
+                        tacky::UnaryOp::Negate => {
                             instructions.push(Instruction::Mov(src.into(), dst.clone().into()));
-                            instructions.push(Instruction::Unary(assembly::UnaryOp::Neg, dst.into()));
+                            instructions
+                                .push(Instruction::Unary(assembly::UnaryOp::Neg, dst.into()));
                         }
                         tacky::UnaryOp::Not => {
                             instructions.push(Instruction::Cmp(Operand::Imm(0), src.into()));
-                            instructions.push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
-                            instructions.push(Instruction::SetCc(assembly::ConditionCode::E, dst.into()));
-                        } 
+                            instructions
+                                .push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                            instructions
+                                .push(Instruction::SetCc(assembly::ConditionCode::E, dst.into()));
+                        }
                     };
                 }
                 tacky::Instruction::Return(src) => {
@@ -130,39 +134,49 @@ impl<'a> AssemblyGeneratorState<'a> {
                         }
                         tacky::BinaryOp::Equal => {
                             instructions.push(Instruction::Cmp(right.into(), left.into()));
-                            instructions.push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
-                            instructions.push(Instruction::SetCc(assembly::ConditionCode::E, dst.into()));
+                            instructions
+                                .push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                            instructions
+                                .push(Instruction::SetCc(assembly::ConditionCode::E, dst.into()));
                         }
                         tacky::BinaryOp::NotEqual => {
                             instructions.push(Instruction::Cmp(right.into(), left.into()));
-                            instructions.push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
-                            instructions.push(Instruction::SetCc(assembly::ConditionCode::NE, dst.into()));
+                            instructions
+                                .push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                            instructions
+                                .push(Instruction::SetCc(assembly::ConditionCode::NE, dst.into()));
                         }
                         tacky::BinaryOp::LessThan => {
                             instructions.push(Instruction::Cmp(right.into(), left.into()));
-                            instructions.push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
-                            instructions.push(Instruction::SetCc(assembly::ConditionCode::L, dst.into()));
+                            instructions
+                                .push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                            instructions
+                                .push(Instruction::SetCc(assembly::ConditionCode::L, dst.into()));
                         }
                         tacky::BinaryOp::LessOrEqual => {
                             instructions.push(Instruction::Cmp(right.into(), left.into()));
-                            instructions.push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
-                            instructions.push(Instruction::SetCc(assembly::ConditionCode::LE, dst.into()));
+                            instructions
+                                .push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                            instructions
+                                .push(Instruction::SetCc(assembly::ConditionCode::LE, dst.into()));
                         }
                         tacky::BinaryOp::MoreThan => {
                             instructions.push(Instruction::Cmp(right.into(), left.into()));
-                            instructions.push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
-                            instructions.push(Instruction::SetCc(assembly::ConditionCode::G, dst.into()));
+                            instructions
+                                .push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                            instructions
+                                .push(Instruction::SetCc(assembly::ConditionCode::G, dst.into()));
                         }
                         tacky::BinaryOp::MoreOrEqual => {
                             instructions.push(Instruction::Cmp(right.into(), left.into()));
-                            instructions.push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
-                            instructions.push(Instruction::SetCc(assembly::ConditionCode::GE, dst.into()));
+                            instructions
+                                .push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                            instructions
+                                .push(Instruction::SetCc(assembly::ConditionCode::GE, dst.into()));
                         }
                     };
-                },
-                tacky::Instruction::Jump(label) => {
-                    instructions.push(Instruction::Jmp(label))
                 }
+                tacky::Instruction::Jump(label) => instructions.push(Instruction::Jmp(label)),
                 tacky::Instruction::JumpIfZero(value, label) => {
                     instructions.push(Instruction::Cmp(Operand::Imm(0), value.into()));
                     instructions.push(Instruction::JmpCc(assembly::ConditionCode::E, label));

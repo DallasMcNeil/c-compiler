@@ -1,7 +1,9 @@
 use crate::ast;
 use crate::context::Context;
 use crate::error::{CompilerError, CompilerResult};
-use crate::tokens::{Token, TokenType};
+use crate::tokens::{
+    PREFIX_DECREMENT_PRECEDENCE, PREFIX_INCREMENT_PRECEDENCE, Token, TokenType, UNARY_PRECEDENCE,
+};
 
 pub fn parse(context: &Context, tokens: &[Token]) -> ast::Program {
     let mut state = ParserState {
@@ -53,9 +55,8 @@ impl<'a> ParserState<'a> {
     }
 
     fn peek_any(&mut self) -> CompilerResult<Token> {
-        self.peek_token(0).ok_or_else(|| {
-            CompilerError::new_message("Unexpected EOF".to_string())
-        })
+        self.peek_token(0)
+            .ok_or_else(|| CompilerError::new_message("Unexpected EOF".to_string()))
     }
 
     fn expect_eof(&mut self) -> CompilerResult<()> {
@@ -98,7 +99,10 @@ impl<'a> ParserState<'a> {
 
         // TODO: This might be where we go to EOL or semicolon and try parsing the next statement
         self.expect_token(TokenType::RightBrace)?;
-        Ok(ast::FnDef { id:self.context.token_string(id).to_string(), body: items })
+        Ok(ast::FnDef {
+            id: self.context.token_string(id).to_string(),
+            body: items,
+        })
     }
 
     fn parse_block_item(&mut self) -> CompilerResult<ast::BlockItem> {
@@ -115,7 +119,10 @@ impl<'a> ParserState<'a> {
     fn parse_declaration(&mut self) -> CompilerResult<ast::Declaration> {
         self.expect_token(TokenType::Int)?;
         let id = self.expect_token(TokenType::Id)?;
-        if self.peek_token(0).is_some_and(|t| t.token_type == TokenType::Equal) {
+        if self
+            .peek_token(0)
+            .is_some_and(|t| t.token_type == TokenType::Equal)
+        {
             self.take_token();
             let expr = self.parse_expr(0)?;
             self.expect_token(TokenType::SemiColon)?;
@@ -189,6 +196,16 @@ impl<'a> ParserState<'a> {
                     let op = t.ast_binary_op().expect("Token is not a binary op");
                     left = Box::new(ast::Expr::Binary(op, left, right));
                 }
+                TokenType::TwoPlus => {
+                    // Postfix always has highest binding power, just alters current left
+                    self.take_token();
+                    left = Box::new(ast::Expr::Unary(ast::UnaryOp::IncrementPost, left));
+                }
+                TokenType::TwoHyphen => {
+                    // Postfix always has highest binding power, just alters current left
+                    self.take_token();
+                    left = Box::new(ast::Expr::Unary(ast::UnaryOp::DecrementPost, left));
+                }
                 TokenType::Equal => {
                     self.take_token();
                     let right = self.parse_expr(token.token_type.precedence())?; // Right associative
@@ -212,9 +229,17 @@ impl<'a> ParserState<'a> {
 
         match token.token_type {
             t if matches!(t, TokenType::Tilde | TokenType::Hyphen | TokenType::Bang) => {
-                let expr = self.parse_factor()?;
+                let expr = self.parse_expr(UNARY_PRECEDENCE)?;
                 let op = t.ast_unary_op().expect("Token is not a unary op");
                 Ok(Box::new(ast::Expr::Unary(op, expr)))
+            }
+            TokenType::TwoPlus => {
+                let expr = self.parse_expr(PREFIX_INCREMENT_PRECEDENCE)?;
+                Ok(Box::new(ast::Expr::Unary(ast::UnaryOp::IncrementPre, expr)))
+            }
+            TokenType::TwoHyphen => {
+                let expr = self.parse_expr(PREFIX_DECREMENT_PRECEDENCE)?;
+                Ok(Box::new(ast::Expr::Unary(ast::UnaryOp::DecrementPre, expr)))
             }
             TokenType::LeftParen => {
                 let expr = self.parse_expr(0)?;
