@@ -62,7 +62,7 @@ impl<'a> AnalysisState<'a> {
 
     fn resolve_expr(&mut self, expr: &mut ast::Expr) {
         match expr {
-            ast::Expr::Assignment(left, right) => {
+            ast::Expr::Assignment(_, left, right) => {
                 if !matches!(left.as_ref(), ast::Expr::Var(_)) {
                     // TODO: Would greatly benefit for span for each expression here
                     self.context

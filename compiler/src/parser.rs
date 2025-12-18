@@ -206,10 +206,23 @@ impl<'a> ParserState<'a> {
                     self.take_token();
                     left = Box::new(ast::Expr::Unary(ast::UnaryOp::DecrementPost, left));
                 }
-                TokenType::Equal => {
+                t if matches!(t,
+                TokenType::Equal |
+                TokenType::PlusEqual |
+                TokenType::HyphenEqual |
+                TokenType::AsteriskEqual |
+                TokenType::ForwardSlashEqual |
+                TokenType::PercentEqual |
+                TokenType::AmpersandEqual |
+                TokenType::PipeEqual |
+                TokenType::CaretEqual |
+                TokenType::TwoLeftAngleEqual |
+                TokenType::TwoRightAngleEqual)
+                => {
                     self.take_token();
                     let right = self.parse_expr(token.token_type.precedence())?; // Right associative
-                    left = Box::new(ast::Expr::Assignment(left, right));
+                    let op = t.ast_assignment_op().expect("Token is not a assignment op");
+                    left = Box::new(ast::Expr::Assignment(op, left, right));
                 }
                 _ => break,
             }

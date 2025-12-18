@@ -36,7 +36,7 @@ pub enum Expr {
     Var(String),
     Unary(UnaryOp, Box<Expr>),
     Binary(BinaryOp, Box<Expr>, Box<Expr>),
-    Assignment(Box<Expr>, Box<Expr>),
+    Assignment(AssignmentOp, Box<Expr>, Box<Expr>),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -70,4 +70,19 @@ pub enum BinaryOp {
     MoreOrEqual,
     And,
     Or,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum AssignmentOp {
+    Copy,
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Remainder,
+    BitAnd,
+    BitOr,
+    Xor,
+    ShiftLeft,
+    ShiftRight,
 }

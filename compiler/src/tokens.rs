@@ -37,6 +37,16 @@ pub enum TokenType {
     LeftAngleEqual,
     RightAngleEqual,
     TwoPlus,
+    PlusEqual,
+    HyphenEqual,
+    AsteriskEqual,
+    ForwardSlashEqual,
+    PercentEqual,
+    AmpersandEqual,
+    PipeEqual,
+    CaretEqual,
+    TwoLeftAngleEqual,
+    TwoRightAngleEqual,
 }
 
 // Precedence of ++ and -- is different depending on prefix or postfix
@@ -71,6 +81,16 @@ impl TokenType {
             TokenType::TwoAmpersand => 10,
             TokenType::TwoPipe => 5,
             TokenType::Equal => 1,
+            TokenType::PlusEqual => 1,
+            TokenType::HyphenEqual => 1,
+            TokenType::AsteriskEqual => 1,
+            TokenType::ForwardSlashEqual => 1,
+            TokenType::PercentEqual => 1,
+            TokenType::AmpersandEqual => 1,
+            TokenType::PipeEqual => 1,
+            TokenType::CaretEqual => 1,
+            TokenType::TwoLeftAngleEqual => 1,
+            TokenType::TwoRightAngleEqual => 1,
             _ => 0,
         }
     }
@@ -106,6 +126,23 @@ impl TokenType {
             TokenType::Hyphen => ast::UnaryOp::Negate,
             TokenType::Tilde => ast::UnaryOp::Complement,
             TokenType::Bang => ast::UnaryOp::Not,
+            _ => return None,
+        })
+    }
+
+    pub fn ast_assignment_op(&self) -> Option<ast::AssignmentOp> {
+        Some(match self {
+            TokenType::Equal => ast::AssignmentOp::Copy,
+            TokenType::PlusEqual => ast::AssignmentOp::Add,
+            TokenType::HyphenEqual => ast::AssignmentOp::Subtract,
+            TokenType::AsteriskEqual => ast::AssignmentOp::Multiply,
+            TokenType::ForwardSlashEqual => ast::AssignmentOp::Divide,
+            TokenType::PercentEqual => ast::AssignmentOp::Remainder,
+            TokenType::AmpersandEqual => ast::AssignmentOp::BitAnd,
+            TokenType::PipeEqual => ast::AssignmentOp::BitOr,
+            TokenType::CaretEqual => ast::AssignmentOp::Xor,
+            TokenType::TwoLeftAngleEqual => ast::AssignmentOp::ShiftLeft,
+            TokenType::TwoRightAngleEqual => ast::AssignmentOp::ShiftRight,
             _ => return None,
         })
     }
@@ -148,6 +185,16 @@ impl std::fmt::Display for TokenType {
             TokenType::BangEqual => "!=",
             TokenType::LeftAngleEqual => "<=",
             TokenType::RightAngleEqual => ">=",
+            TokenType::PlusEqual => "+=",
+            TokenType::HyphenEqual => "-=",
+            TokenType::AsteriskEqual => "*=",
+            TokenType::ForwardSlashEqual => "/=",
+            TokenType::PercentEqual => "%=",
+            TokenType::AmpersandEqual => "&=",
+            TokenType::PipeEqual => "|=",
+            TokenType::CaretEqual => "^=",
+            TokenType::TwoLeftAngleEqual => "<<=",
+            TokenType::TwoRightAngleEqual => ">>=",
         };
         write!(f, "{}", string)
     }

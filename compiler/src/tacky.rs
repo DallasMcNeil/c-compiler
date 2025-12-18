@@ -61,6 +61,24 @@ pub enum BinaryOp {
     MoreOrEqual,
 }
 
+impl From<ast::AssignmentOp> for BinaryOp {
+    fn from(value: ast::AssignmentOp) -> Self {
+        match value {
+            ast::AssignmentOp::Add => BinaryOp::Add,
+            ast::AssignmentOp::Subtract => BinaryOp::Subtract,
+            ast::AssignmentOp::Divide => BinaryOp::Divide,
+            ast::AssignmentOp::Multiply => BinaryOp::Multiply,
+            ast::AssignmentOp::Remainder => BinaryOp::Remainder,
+            ast::AssignmentOp::ShiftLeft => BinaryOp::ShiftLeft,
+            ast::AssignmentOp::ShiftRight => BinaryOp::ShiftRight,
+            ast::AssignmentOp::BitAnd => BinaryOp::BitAnd,
+            ast::AssignmentOp::BitOr => BinaryOp::BitOr,
+            ast::AssignmentOp::Xor => BinaryOp::Xor,
+            a => panic!("{a:?} is not a TACKY binary op"),
+        }
+    }
+}
+
 impl From<ast::BinaryOp> for BinaryOp {
     fn from(value: ast::BinaryOp) -> Self {
         match value {

@@ -109,34 +109,136 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                     add_token(pos.get(), 2, TokenType::TwoPlus);
                     consume();
                     consume();
+                } else if peek(1).is_some_and(|c| c == b'=') {
+                    add_token(pos.get(), 2, TokenType::PlusEqual);
+                    consume();
+                    consume();
                 } else {
                     add_token(pos.get(), 1, TokenType::Plus);
                     consume();
                 }
             }
+            b'-' => {
+                if peek(1).is_some_and(|c| c == b'-') {
+                    add_token(pos.get(), 2, TokenType::TwoHyphen);
+                    consume();
+                    consume();
+                } else if peek(1).is_some_and(|c| c == b'=') {
+                    add_token(pos.get(), 2, TokenType::HyphenEqual);
+                    consume();
+                    consume();
+                } else {
+                    add_token(pos.get(), 1, TokenType::Hyphen);
+                    consume();
+                }
+            }
             b'*' => {
-                add_token(pos.get(), 1, TokenType::Asterisk);
-                consume();
+                if peek(1).is_some_and(|c| c == b'=') {
+                    add_token(pos.get(), 2, TokenType::AsteriskEqual);
+                    consume();
+                    consume();
+                } else {
+                    add_token(pos.get(), 1, TokenType::Asterisk);
+                    consume();
+                }
             }
             b'/' => {
-                add_token(pos.get(), 1, TokenType::ForwardSlash);
-                consume();
+                if peek(1).is_some_and(|c| c == b'=') {
+                    add_token(pos.get(), 2, TokenType::ForwardSlashEqual);
+                    consume();
+                    consume();
+                } else {
+                    add_token(pos.get(), 1, TokenType::ForwardSlash);
+                    consume();
+                }
             }
             b'%' => {
-                add_token(pos.get(), 1, TokenType::Percent);
-                consume();
+                if peek(1).is_some_and(|c| c == b'=') {
+                    add_token(pos.get(), 2, TokenType::PercentEqual);
+                    consume();
+                    consume();
+                } else {
+                    add_token(pos.get(), 1, TokenType::Percent);
+                    consume();
+                }
             }
             b'^' => {
-                add_token(pos.get(), 1, TokenType::Caret);
-                consume();
+                if peek(1).is_some_and(|c| c == b'=') {
+                    add_token(pos.get(), 2, TokenType::CaretEqual);
+                    consume();
+                    consume();
+                } else {
+                    add_token(pos.get(), 1, TokenType::Caret);
+                    consume();
+                }
             }
             b'|' => {
                 if peek(1).is_some_and(|c| c == b'|') {
                     add_token(pos.get(), 2, TokenType::TwoPipe);
                     consume();
                     consume();
+                } else if peek(1).is_some_and(|c| c == b'=') {
+                    add_token(pos.get(), 2, TokenType::PipeEqual);
+                    consume();
+                    consume();
                 } else {
                     add_token(pos.get(), 1, TokenType::Pipe);
+                    consume();
+                }
+            }
+            b'&' => {
+                if peek(1).is_some_and(|c| c == b'&') {
+                    add_token(pos.get(), 2, TokenType::TwoAmpersand);
+                    consume();
+                    consume();
+                } else if peek(1).is_some_and(|c| c == b'=') {
+                    add_token(pos.get(), 2, TokenType::AmpersandEqual);
+                    consume();
+                    consume();
+                } else {
+                    add_token(pos.get(), 1, TokenType::Ampersand);
+                    consume();
+                }
+            }
+            b'<' => {
+                if peek(1).is_some_and(|c| c == b'<') {
+                    if peek(2).is_some_and(|c| c == b'=') {
+                        add_token(pos.get(), 3, TokenType::TwoLeftAngleEqual);
+                        consume();
+                        consume();
+                        consume();
+                    } else {
+                        add_token(pos.get(), 2, TokenType::TwoLeftAngle);
+                        consume();
+                        consume();
+                    }
+                } else if peek(1).is_some_and(|c| c == b'=') {
+                    add_token(pos.get(), 2, TokenType::LeftAngleEqual);
+                    consume();
+                    consume();
+                } else {
+                    add_token(pos.get(), 1, TokenType::LeftAngle);
+                    consume();
+                }
+            }
+            b'>' => {
+                if peek(1).is_some_and(|c| c == b'>') {
+                    if peek(2).is_some_and(|c| c == b'=') {
+                        add_token(pos.get(), 3, TokenType::TwoRightAngleEqual);
+                        consume();
+                        consume();
+                        consume();
+                    } else {
+                        add_token(pos.get(), 2, TokenType::TwoRightAngle);
+                        consume();
+                        consume();
+                    }
+                } else if peek(1).is_some_and(|c| c == b'=') {
+                    add_token(pos.get(), 2, TokenType::RightAngleEqual);
+                    consume();
+                    consume();
+                } else {
+                    add_token(pos.get(), 1, TokenType::RightAngle);
                     consume();
                 }
             }
@@ -150,16 +252,6 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                     consume();
                 }
             }
-            b'&' => {
-                if peek(1).is_some_and(|c| c == b'&') {
-                    add_token(pos.get(), 2, TokenType::TwoAmpersand);
-                    consume();
-                    consume();
-                } else {
-                    add_token(pos.get(), 1, TokenType::Ampersand);
-                    consume();
-                }
-            }
             b'!' => {
                 if peek(1).is_some_and(|c| c == b'=') {
                     add_token(pos.get(), 2, TokenType::BangEqual);
@@ -167,44 +259,6 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                     consume();
                 } else {
                     add_token(pos.get(), 1, TokenType::Bang);
-                    consume();
-                }
-            }
-            b'<' => {
-                if peek(1).is_some_and(|c| c == b'<') {
-                    add_token(pos.get(), 2, TokenType::TwoLeftAngle);
-                    consume();
-                    consume();
-                } else if peek(1).is_some_and(|c| c == b'=') {
-                    add_token(pos.get(), 2, TokenType::LeftAngleEqual);
-                    consume();
-                    consume();
-                } else {
-                    add_token(pos.get(), 1, TokenType::LeftAngle);
-                    consume();
-                }
-            }
-            b'>' => {
-                if peek(1).is_some_and(|c| c == b'>') {
-                    add_token(pos.get(), 2, TokenType::TwoRightAngle);
-                    consume();
-                    consume();
-                } else if peek(1).is_some_and(|c| c == b'=') {
-                    add_token(pos.get(), 2, TokenType::RightAngleEqual);
-                    consume();
-                    consume();
-                } else {
-                    add_token(pos.get(), 1, TokenType::RightAngle);
-                    consume();
-                }
-            }
-            b'-' => {
-                if peek(1).is_some_and(|c| c == b'-') {
-                    add_token(pos.get(), 2, TokenType::TwoHyphen);
-                    consume();
-                    consume();
-                } else {
-                    add_token(pos.get(), 1, TokenType::Hyphen);
                     consume();
                 }
             }

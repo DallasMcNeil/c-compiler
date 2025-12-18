@@ -210,13 +210,23 @@ impl<'a> TackyGeneratorState<'a> {
                 self.emit_instruction(tacky::Instruction::Binary(op, dst.clone(), left, right));
                 dst
             }
-            ast::Expr::Assignment(left, right) => {
+            ast::Expr::Assignment(op, left, right) => {
                 if let ast::Expr::Var(v) = left.as_ref() {
                     let right = self.generate_expr(right);
-                    self.emit_instruction(tacky::Instruction::Copy(
-                        right,
-                        tacky::Value::Var(v.clone()),
-                    ));
+                    if *op == ast::AssignmentOp::Copy {
+                        self.emit_instruction(tacky::Instruction::Copy(
+                            right,
+                            tacky::Value::Var(v.clone()),
+                        ));
+                    } else {
+                        let op = (*op).into();
+                        self.emit_instruction(tacky::Instruction::Binary(
+                            op, 
+                            tacky::Value::Var(v.clone()), 
+                            tacky::Value::Var(v.clone()), 
+                            right, 
+                        ));
+                    }
                     tacky::Value::Var(v.clone())
                 } else {
                     panic!("Can't assign to expression that isn't a variable!");
