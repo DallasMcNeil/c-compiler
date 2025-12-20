@@ -28,7 +28,26 @@ pub enum Stmt {
     Return(Box<Expr>),
     Expr(Box<Expr>),
     If(Box<Expr>, Box<Stmt>, Option<Box<Stmt>>),
+    Break(String),
+    Continue(String),
+    While(Box<Expr>, Box<Stmt>, String),
+    DoWhile(Box<Stmt>, Box<Expr>, String),
+    For(
+        ForInit,
+        Option<Box<Expr>>,
+        Option<Box<Expr>>,
+        Box<Stmt>,
+        String,
+    ),
+    LabelledStmt(String, Box<Stmt>),
+    Goto(String),
     Null,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ForInit {
+    Declaration(Declaration),
+    Expression(Option<Box<Expr>>),
 }
 
 #[derive(Debug, PartialEq, Eq)]

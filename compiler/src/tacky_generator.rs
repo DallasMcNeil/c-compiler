@@ -49,27 +49,31 @@ impl<'a> TackyGeneratorState<'a> {
             instructions,
         }
     }
-    
+
     fn generate_block(&mut self, ast: &ast::Block) {
         for b in ast.items.iter() {
             self.generate_block_item(b);
-        }  
+        }
     }
 
     fn generate_block_item(&mut self, ast: &ast::BlockItem) {
         match ast {
             ast::BlockItem::Declaration(d) => {
-                if let Some(e) = d.expr.as_ref() {
-                    let right = self.generate_expr(e);
-                    self.emit_instruction(tacky::Instruction::Copy(
-                        right,
-                        tacky::Value::Var(d.name.clone()),
-                    ));
-                }
+                self.generate_declaration(d);
             }
             ast::BlockItem::Stmt(s) => {
                 self.generate_stmt(s);
             }
+        }
+    }
+
+    fn generate_declaration(&mut self, ast: &ast::Declaration) {
+        if let Some(e) = ast.expr.as_ref() {
+            let right = self.generate_expr(e);
+            self.emit_instruction(tacky::Instruction::Copy(
+                right,
+                tacky::Value::Var(ast.name.clone()),
+            ));
         }
     }
 
@@ -103,6 +107,72 @@ impl<'a> TackyGeneratorState<'a> {
             }
             ast::Stmt::Compound(b) => {
                 self.generate_block(b);
+            }
+            ast::Stmt::While(cond, body, label) => {
+                let continue_label = format!("{}.continue", &label);
+                let break_label = format!("{}.break", &label);
+                self.emit_instruction(tacky::Instruction::Label(continue_label.clone()));
+                let result = self.generate_expr(cond);
+                self.emit_instruction(tacky::Instruction::JumpIfZero(result, break_label.clone()));
+                self.generate_stmt(body);
+                self.emit_instruction(tacky::Instruction::Jump(continue_label));
+                self.emit_instruction(tacky::Instruction::Label(break_label));
+            }
+            ast::Stmt::DoWhile(body, cond, label) => {
+                let start_label = format!("{}.start", &label);
+                let continue_label = format!("{}.continue", &label);
+                let break_label = format!("{}.break", &label);
+                self.emit_instruction(tacky::Instruction::Label(start_label.clone()));
+                self.generate_stmt(body);
+                self.emit_instruction(tacky::Instruction::Label(continue_label));
+                let result = self.generate_expr(cond);
+                self.emit_instruction(tacky::Instruction::JumpIfNotZero(result, start_label));
+                self.emit_instruction(tacky::Instruction::Label(break_label));
+            }
+            ast::Stmt::For(init, cond, post, body, label) => {
+                let start_label = format!("{}.start", &label);
+                let continue_label = format!("{}.continue", &label);
+                let break_label = format!("{}.break", &label);
+                match init {
+                    ast::ForInit::Declaration(d) => {
+                        self.generate_declaration(d);
+                    }
+                    ast::ForInit::Expression(e) => {
+                        if let Some(e) = e {
+                            self.generate_expr(e);
+                        }
+                    }
+                }
+                self.emit_instruction(tacky::Instruction::Label(start_label.clone()));
+                if let Some(e) = cond {
+                    let result = self.generate_expr(e);
+                    self.emit_instruction(tacky::Instruction::JumpIfZero(
+                        result,
+                        break_label.clone(),
+                    ));
+                }
+                self.generate_stmt(body);
+                self.emit_instruction(tacky::Instruction::Label(continue_label));
+                if let Some(e) = post {
+                    self.generate_expr(e);
+                }
+                self.emit_instruction(tacky::Instruction::Jump(start_label));
+                self.emit_instruction(tacky::Instruction::Label(break_label));
+            }
+            ast::Stmt::Break(label) => {
+                let label = format!("{}.break", label);
+                self.emit_instruction(tacky::Instruction::Jump(label));
+            }
+            ast::Stmt::Continue(label) => {
+                let label = format!("{}.continue", label);
+                self.emit_instruction(tacky::Instruction::Jump(label));
+            }
+            ast::Stmt::Goto(label) => {
+                self.emit_instruction(tacky::Instruction::Jump(label.clone()));
+            }
+            ast::Stmt::LabelledStmt(label, stmt) => {
+                self.emit_instruction(tacky::Instruction::Label(label.clone()));
+                self.generate_stmt(stmt);
             }
             ast::Stmt::Null => {}
         }
@@ -248,10 +318,10 @@ impl<'a> TackyGeneratorState<'a> {
                     } else {
                         let op = (*op).into();
                         self.emit_instruction(tacky::Instruction::Binary(
-                            op, 
-                            tacky::Value::Var(v.clone()), 
-                            tacky::Value::Var(v.clone()), 
-                            right, 
+                            op,
+                            tacky::Value::Var(v.clone()),
+                            tacky::Value::Var(v.clone()),
+                            right,
                         ));
                     }
                     tacky::Value::Var(v.clone())

@@ -54,8 +54,8 @@ impl<'a> ParserState<'a> {
         Ok(actual)
     }
 
-    fn peek_any(&mut self) -> CompilerResult<Token> {
-        self.peek_token(0)
+    fn peek_any(&mut self, offset: usize) -> CompilerResult<Token> {
+        self.peek_token(offset)
             .ok_or_else(|| CompilerError::new_message("Unexpected EOF".to_string()))
     }
 
@@ -100,17 +100,15 @@ impl<'a> ParserState<'a> {
     fn parse_block(&mut self) -> CompilerResult<ast::Block> {
         self.expect_token(TokenType::LeftBrace)?;
         let mut items = vec![];
-        while self.peek_any()?.token_type != TokenType::RightBrace {
+        while self.peek_any(0)?.token_type != TokenType::RightBrace {
             items.push(self.parse_block_item()?);
         }
         self.expect_token(TokenType::RightBrace)?;
-        Ok(ast::Block {
-            items
-        })
+        Ok(ast::Block { items })
     }
 
     fn parse_block_item(&mut self) -> CompilerResult<ast::BlockItem> {
-        let token = self.peek_any()?;
+        let token = self.peek_any(0)?;
         if token.token_type == TokenType::Int {
             let declaration = self.parse_declaration()?;
             Ok(ast::BlockItem::Declaration(declaration))
@@ -144,7 +142,7 @@ impl<'a> ParserState<'a> {
     }
 
     fn parse_stmt(&mut self) -> CompilerResult<ast::Stmt> {
-        let token = self.peek_any()?;
+        let token = self.peek_any(0)?;
         match token.token_type {
             TokenType::Return => {
                 self.take_token();
@@ -162,7 +160,7 @@ impl<'a> ParserState<'a> {
                 let condition = self.parse_expr(0)?;
                 self.expect_token(TokenType::RightParen)?;
                 let then = Box::new(self.parse_stmt()?);
-                let else_stmt = if self.peek_any()?.token_type == TokenType::Else {
+                let else_stmt = if self.peek_any(0)?.token_type == TokenType::Else {
                     self.take_token();
                     Some(Box::new(self.parse_stmt()?))
                 } else {
@@ -173,6 +171,91 @@ impl<'a> ParserState<'a> {
             TokenType::LeftBrace => {
                 let block = self.parse_block()?;
                 Ok(ast::Stmt::Compound(block))
+            }
+            TokenType::Break => {
+                self.take_token();
+                self.expect_token(TokenType::SemiColon)?;
+                Ok(ast::Stmt::Break("UNASSIGNED".to_string()))
+            }
+            TokenType::Continue => {
+                self.take_token();
+                self.expect_token(TokenType::SemiColon)?;
+                Ok(ast::Stmt::Continue("UNASSIGNED".to_string()))
+            }
+            TokenType::While => {
+                self.take_token();
+                self.expect_token(TokenType::LeftParen)?;
+                let condition = self.parse_expr(0)?;
+                self.expect_token(TokenType::RightParen)?;
+                let block = Box::new(self.parse_stmt()?);
+                Ok(ast::Stmt::While(condition, block, "UNASSIGNED".to_string()))
+            }
+            TokenType::Do => {
+                self.take_token();
+                let block = Box::new(self.parse_stmt()?);
+                self.expect_token(TokenType::While)?;
+                self.expect_token(TokenType::LeftParen)?;
+                let condition = self.parse_expr(0)?;
+                self.expect_token(TokenType::RightParen)?;
+                self.expect_token(TokenType::SemiColon)?;
+                Ok(ast::Stmt::DoWhile(
+                    block,
+                    condition,
+                    "UNASSIGNED".to_string(),
+                ))
+            }
+            TokenType::For => {
+                self.take_token();
+                self.expect_token(TokenType::LeftParen)?;
+                let init = match self.peek_any(0)?.token_type {
+                    TokenType::Int => ast::ForInit::Declaration(self.parse_declaration()?),
+                    TokenType::SemiColon => {
+                        self.take_token();
+                        ast::ForInit::Expression(None)
+                    }
+                    _ => {
+                        let expr = self.parse_expr(0)?;
+                        self.expect_token(TokenType::SemiColon)?;
+                        ast::ForInit::Expression(Some(expr))
+                    }
+                };
+                let condition = if self.peek_any(0)?.token_type == TokenType::SemiColon {
+                    self.take_token();
+                    None
+                } else {
+                    let expr = self.parse_expr(0)?;
+                    self.expect_token(TokenType::SemiColon)?;
+                    Some(expr)
+                };
+                let post = if self.peek_any(0)?.token_type == TokenType::RightParen {
+                    None
+                } else {
+                    Some(self.parse_expr(0)?)
+                };
+                self.expect_token(TokenType::RightParen)?;
+                let block = Box::new(self.parse_stmt()?);
+                Ok(ast::Stmt::For(
+                    init,
+                    condition,
+                    post,
+                    block,
+                    "UNASSIGNED".to_string(),
+                ))
+            }
+            TokenType::Goto => {
+                self.take_token();
+                let id = self.expect_token(TokenType::Id)?;
+                self.expect_token(TokenType::SemiColon)?;
+                Ok(ast::Stmt::Goto(self.context.token_string(id).to_string()))
+            }
+            t if t == TokenType::Id && self.peek_any(1)?.token_type == TokenType::Colon => {
+                let id = self.take_token().unwrap();
+                self.take_token();
+                let stmt = Box::new(self.parse_stmt()?);
+                Ok(ast::Stmt::LabelledStmt(
+                    self.context.token_string(id).to_string(),
+                    stmt,
+                ))
             }
             _ => {
                 let expr = self.parse_expr(0)?;
@@ -228,19 +311,21 @@ impl<'a> ParserState<'a> {
                     self.take_token();
                     left = Box::new(ast::Expr::Unary(ast::UnaryOp::DecrementPost, left));
                 }
-                t if matches!(t,
-                TokenType::Equal |
-                TokenType::PlusEqual |
-                TokenType::HyphenEqual |
-                TokenType::AsteriskEqual |
-                TokenType::ForwardSlashEqual |
-                TokenType::PercentEqual |
-                TokenType::AmpersandEqual |
-                TokenType::PipeEqual |
-                TokenType::CaretEqual |
-                TokenType::TwoLeftAngleEqual |
-                TokenType::TwoRightAngleEqual)
-                => {
+                t if matches!(
+                    t,
+                    TokenType::Equal
+                        | TokenType::PlusEqual
+                        | TokenType::HyphenEqual
+                        | TokenType::AsteriskEqual
+                        | TokenType::ForwardSlashEqual
+                        | TokenType::PercentEqual
+                        | TokenType::AmpersandEqual
+                        | TokenType::PipeEqual
+                        | TokenType::CaretEqual
+                        | TokenType::TwoLeftAngleEqual
+                        | TokenType::TwoRightAngleEqual
+                ) =>
+                {
                     self.take_token();
                     let right = self.parse_expr(token.token_type.precedence())?; // Right associative
                     let op = t.ast_assignment_op().expect("Token is not a assignment op");

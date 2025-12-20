@@ -51,6 +51,24 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                     "else" => {
                         add_token(start, end - start, TokenType::Else);
                     }
+                    "while" => {
+                        add_token(start, end - start, TokenType::While);
+                    }
+                    "for" => {
+                        add_token(start, end - start, TokenType::For);
+                    }
+                    "do" => {
+                        add_token(start, end - start, TokenType::Do);
+                    }
+                    "continue" => {
+                        add_token(start, end - start, TokenType::Continue);
+                    }
+                    "break" => {
+                        add_token(start, end - start, TokenType::Break);
+                    }
+                    "goto" => {
+                        add_token(start, end - start, TokenType::Goto);
+                    }
                     _ => {
                         // Identity
                         add_token(start, end - start, TokenType::Id);

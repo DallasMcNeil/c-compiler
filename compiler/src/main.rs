@@ -68,7 +68,9 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let ast = semantic_analysis::validate(&context, ast);
+    let ast = semantic_analysis::goto_labels::validate(&context, ast);
+    let ast = semantic_analysis::loop_labels::validate(&context, ast);
+    let ast = semantic_analysis::variable_resolution::validate(&context, ast);
     if !context.check_status() {
         println!("Failed to validate program");
         return ExitCode::FAILURE;
