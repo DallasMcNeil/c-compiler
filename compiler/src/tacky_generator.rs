@@ -37,9 +37,8 @@ impl<'a> TackyGeneratorState<'a> {
     }
 
     fn generate_fn(&mut self, ast: &ast::FnDef) -> tacky::FnDef {
-        for i in ast.body.iter() {
-            self.generate_block_item(i);
-        }
+        self.generate_block(&ast.body);
+
         // Emit 0 in case return wasn't emitted
         self.emit_instruction(tacky::Instruction::Return(tacky::Value::Constant(0)));
 
@@ -49,6 +48,12 @@ impl<'a> TackyGeneratorState<'a> {
             id: ast.id.clone(),
             instructions,
         }
+    }
+    
+    fn generate_block(&mut self, ast: &ast::Block) {
+        for b in ast.items.iter() {
+            self.generate_block_item(b);
+        }  
     }
 
     fn generate_block_item(&mut self, ast: &ast::BlockItem) {
@@ -76,6 +81,28 @@ impl<'a> TackyGeneratorState<'a> {
             ast::Stmt::Return(v) => {
                 let value = self.generate_expr(v);
                 self.emit_instruction(tacky::Instruction::Return(value));
+            }
+            ast::Stmt::If(c, t, e) => {
+                let base_label = self.make_label("IF");
+                let else_label = format!("{base_label}.else");
+                let end_label = format!("{base_label}.end");
+                if let Some(e) = e {
+                    let cond = self.generate_expr(c);
+                    self.emit_instruction(tacky::Instruction::JumpIfZero(cond, else_label.clone()));
+                    self.generate_stmt(t);
+                    self.emit_instruction(tacky::Instruction::Jump(end_label.clone()));
+                    self.emit_instruction(tacky::Instruction::Label(else_label));
+                    self.generate_stmt(e);
+                    self.emit_instruction(tacky::Instruction::Label(end_label));
+                } else {
+                    let cond = self.generate_expr(c);
+                    self.emit_instruction(tacky::Instruction::JumpIfZero(cond, end_label.clone()));
+                    self.generate_stmt(t);
+                    self.emit_instruction(tacky::Instruction::Label(end_label));
+                }
+            }
+            ast::Stmt::Compound(b) => {
+                self.generate_block(b);
             }
             ast::Stmt::Null => {}
         }
@@ -233,6 +260,23 @@ impl<'a> TackyGeneratorState<'a> {
                 }
             }
             ast::Expr::Var(v) => tacky::Value::Var(v.clone()),
+            ast::Expr::Conditional(c, t, e) => {
+                let base_label = self.make_label("COND");
+                let false_label = format!("{base_label}.false");
+                let end_label = format!("{base_label}.end");
+                let result = self.make_temporary();
+
+                let cond = self.generate_expr(c);
+                self.emit_instruction(tacky::Instruction::JumpIfZero(cond, false_label.clone()));
+                let true_result = self.generate_expr(t);
+                self.emit_instruction(tacky::Instruction::Copy(true_result, result.clone()));
+                self.emit_instruction(tacky::Instruction::Jump(end_label.clone()));
+                self.emit_instruction(tacky::Instruction::Label(false_label));
+                let false_result = self.generate_expr(e);
+                self.emit_instruction(tacky::Instruction::Copy(false_result, result.clone()));
+                self.emit_instruction(tacky::Instruction::Label(end_label));
+                result
+            }
         }
     }
 }

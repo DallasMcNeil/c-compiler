@@ -45,6 +45,12 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                     "return" => {
                         add_token(start, end - start, TokenType::Return);
                     }
+                    "if" => {
+                        add_token(start, end - start, TokenType::If);
+                    }
+                    "else" => {
+                        add_token(start, end - start, TokenType::Else);
+                    }
                     _ => {
                         // Identity
                         add_token(start, end - start, TokenType::Id);
@@ -102,6 +108,14 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
             }
             b'~' => {
                 add_token(pos.get(), 1, TokenType::Tilde);
+                consume();
+            }
+            b':' => {
+                add_token(pos.get(), 1, TokenType::Colon);
+                consume();
+            }
+            b'?' => {
+                add_token(pos.get(), 1, TokenType::QuestionMark);
                 consume();
             }
             b'+' => {

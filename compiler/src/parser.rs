@@ -90,18 +90,22 @@ impl<'a> ParserState<'a> {
         self.expect_token(TokenType::LeftParen)?;
         self.expect_token(TokenType::Void)?;
         self.expect_token(TokenType::RightParen)?;
-        self.expect_token(TokenType::LeftBrace)?;
+        let body = self.parse_block()?;
+        Ok(ast::FnDef {
+            id: self.context.token_string(id).to_string(),
+            body,
+        })
+    }
 
+    fn parse_block(&mut self) -> CompilerResult<ast::Block> {
+        self.expect_token(TokenType::LeftBrace)?;
         let mut items = vec![];
         while self.peek_any()?.token_type != TokenType::RightBrace {
             items.push(self.parse_block_item()?);
         }
-
-        // TODO: This might be where we go to EOL or semicolon and try parsing the next statement
         self.expect_token(TokenType::RightBrace)?;
-        Ok(ast::FnDef {
-            id: self.context.token_string(id).to_string(),
-            body: items,
+        Ok(ast::Block {
+            items
         })
     }
 
@@ -151,6 +155,24 @@ impl<'a> ParserState<'a> {
             TokenType::SemiColon => {
                 self.take_token();
                 Ok(ast::Stmt::Null)
+            }
+            TokenType::If => {
+                self.take_token();
+                self.expect_token(TokenType::LeftParen)?;
+                let condition = self.parse_expr(0)?;
+                self.expect_token(TokenType::RightParen)?;
+                let then = Box::new(self.parse_stmt()?);
+                let else_stmt = if self.peek_any()?.token_type == TokenType::Else {
+                    self.take_token();
+                    Some(Box::new(self.parse_stmt()?))
+                } else {
+                    None
+                };
+                Ok(ast::Stmt::If(condition, then, else_stmt))
+            }
+            TokenType::LeftBrace => {
+                let block = self.parse_block()?;
+                Ok(ast::Stmt::Compound(block))
             }
             _ => {
                 let expr = self.parse_expr(0)?;
@@ -223,6 +245,13 @@ impl<'a> ParserState<'a> {
                     let right = self.parse_expr(token.token_type.precedence())?; // Right associative
                     let op = t.ast_assignment_op().expect("Token is not a assignment op");
                     left = Box::new(ast::Expr::Assignment(op, left, right));
+                }
+                TokenType::QuestionMark => {
+                    self.take_token();
+                    let then = self.parse_expr(0)?; // Parse until :
+                    self.expect_token(TokenType::Colon)?;
+                    let else_expr = self.parse_expr(token.token_type.precedence())?;
+                    left = Box::new(ast::Expr::Conditional(left, then, else_expr))
                 }
                 _ => break,
             }

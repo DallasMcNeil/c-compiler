@@ -8,6 +8,8 @@ pub enum TokenType {
     Int,
     Return,
     Void,
+    If,
+    Else,
     // Symbols
     LeftParen,
     RightParen,
@@ -47,6 +49,8 @@ pub enum TokenType {
     CaretEqual,
     TwoLeftAngleEqual,
     TwoRightAngleEqual,
+    Colon,
+    QuestionMark,
 }
 
 // Precedence of ++ and -- is different depending on prefix or postfix
@@ -80,6 +84,8 @@ impl TokenType {
             TokenType::Pipe => 15,
             TokenType::TwoAmpersand => 10,
             TokenType::TwoPipe => 5,
+            TokenType::QuestionMark => 3,
+            TokenType::Colon => 3,
             TokenType::Equal => 1,
             TokenType::PlusEqual => 1,
             TokenType::HyphenEqual => 1,
@@ -157,6 +163,8 @@ impl std::fmt::Display for TokenType {
             TokenType::Int => "int",
             TokenType::Return => "return",
             TokenType::Void => "void",
+            TokenType::If => "if",
+            TokenType::Else => "else",
             TokenType::LeftParen => "(",
             TokenType::RightParen => ")",
             TokenType::LeftBrace => "{",
@@ -195,6 +203,8 @@ impl std::fmt::Display for TokenType {
             TokenType::CaretEqual => "^=",
             TokenType::TwoLeftAngleEqual => "<<=",
             TokenType::TwoRightAngleEqual => ">>=",
+            TokenType::Colon => ":",
+            TokenType::QuestionMark => "?",
         };
         write!(f, "{}", string)
     }

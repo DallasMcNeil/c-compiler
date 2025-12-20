@@ -1,5 +1,9 @@
 int main(void) {
-    int a = 10;
-    ++a;
-    return a;
+    if (a > 100) {
+        return a;
+    } else if (a == 100) {
+        return 2;
+    } else {
+        return 3;
+    }
 }

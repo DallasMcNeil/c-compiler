@@ -8,7 +8,12 @@ pub struct Program {
 #[derive(Debug, PartialEq, Eq)]
 pub struct FnDef {
     pub id: String,
-    pub body: Vec<BlockItem>,
+    pub body: Block,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Block {
+    pub items: Vec<BlockItem>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -19,8 +24,10 @@ pub enum BlockItem {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Stmt {
+    Compound(Block),
     Return(Box<Expr>),
     Expr(Box<Expr>),
+    If(Box<Expr>, Box<Stmt>, Option<Box<Stmt>>),
     Null,
 }
 
@@ -37,6 +44,7 @@ pub enum Expr {
     Unary(UnaryOp, Box<Expr>),
     Binary(BinaryOp, Box<Expr>, Box<Expr>),
     Assignment(AssignmentOp, Box<Expr>, Box<Expr>),
+    Conditional(Box<Expr>, Box<Expr>, Box<Expr>),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]

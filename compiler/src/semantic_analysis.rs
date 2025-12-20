@@ -6,7 +6,7 @@ use crate::context::Context;
 pub fn validate(context: &Context, mut ast: ast::Program) -> ast::Program {
     let mut generator = AnalysisState {
         context,
-        variable_map: HashMap::new(),
+        variable_maps: vec![],
     };
 
     generator.validate(&mut ast);
@@ -16,44 +16,95 @@ pub fn validate(context: &Context, mut ast: ast::Program) -> ast::Program {
 
 struct AnalysisState<'a> {
     context: &'a Context,
-    variable_map: HashMap<String, String>,
+    variable_maps: Vec<HashMap<String, VariableMapEntry>>,
+}
+
+#[derive(Debug, Clone)]
+struct VariableMapEntry {
+    name: String,
+    declared_in_current_block: bool,
 }
 
 impl<'a> AnalysisState<'a> {
-    fn validate(&mut self, ast: &mut ast::Program) {
-        for f in ast.fns.iter_mut() {
-            // Clear variable map for each function
-            self.variable_map = HashMap::new();
-            for i in f.body.iter_mut() {
-                match i {
-                    ast::BlockItem::Declaration(d) => {
-                        self.resolve_declaration(d);
-                    }
-                    ast::BlockItem::Stmt(s) => match s {
-                        ast::Stmt::Expr(e) => {
-                            self.resolve_expr(e);
-                        }
-                        ast::Stmt::Return(e) => {
-                            self.resolve_expr(e);
-                        }
-                        ast::Stmt::Null => {}
-                    },
+    fn push_scope(&mut self) {
+        match self.variable_maps.last() {
+            None => {
+                self.variable_maps.push(HashMap::new());
+            }
+            Some(m) => {
+                let mut new_map = m.clone();
+                for e in new_map.iter_mut() {
+                    e.1.declared_in_current_block = false;
                 }
+                self.variable_maps.push(new_map);
             }
         }
     }
 
+    fn pop_scope(&mut self) {
+        self.variable_maps.pop();
+    }
+
+    fn validate(&mut self, ast: &mut ast::Program) {
+        for f in ast.fns.iter_mut() {
+            // Clear variable map for each function
+            self.resolve_block(&mut f.body); 
+        }
+    }
+
+    fn resolve_block(&mut self, block: &mut ast::Block) {
+        self.push_scope();
+        for b in block.items.iter_mut() {
+            match b {
+                ast::BlockItem::Declaration(d) => {
+                    self.resolve_declaration(d);
+                }
+                ast::BlockItem::Stmt(s) => {
+                    self.resolve_stmt(s); 
+                },
+            }
+        }
+        self.pop_scope();
+    }
+
+    fn resolve_stmt(&mut self, stmt: &mut ast::Stmt) {
+        match stmt {
+            ast::Stmt::Expr(e) => {
+                    self.resolve_expr(e);
+            }
+            ast::Stmt::Return(e) => {
+                self.resolve_expr(e);
+            }
+            ast::Stmt::If(c, t, e) => {
+                self.resolve_expr(c);
+                self.resolve_stmt(t);
+                if let Some(e) = e {
+                    self.resolve_stmt(e);
+                }
+            }
+            ast::Stmt::Compound(b) => {
+                self.resolve_block(b);
+            }
+            ast::Stmt::Null => {}
+        }
+    }
+
     fn resolve_declaration(&mut self, declaration: &mut ast::Declaration) {
-        if self.variable_map.contains_key(&declaration.name) {
+        let map = self.variable_maps.last_mut().unwrap();
+        if let Some(e) = map.get(&declaration.name) && e.declared_in_current_block {
             self.context.report_error_message(format!(
-                "Variable '{}' is already declared",
+                "Variable '{}' is already declared in scope",
                 &declaration.name
             ));
             return;
         }
+
         let temporary = self.make_temporary(&declaration.name);
-        self.variable_map
-            .insert(declaration.name.clone(), temporary.clone());
+        let map = self.variable_maps.last_mut().unwrap();
+        map.insert(declaration.name.clone(), VariableMapEntry { 
+            name: temporary.clone(), 
+            declared_in_current_block: true
+        });
         if let Some(e) = declaration.expr.as_mut() {
             self.resolve_expr(e);
         }
@@ -75,23 +126,33 @@ impl<'a> AnalysisState<'a> {
                 self.resolve_expr(left);
                 self.resolve_expr(right);
             }
-            ast::Expr::Unary(_, src) => {
+            ast::Expr::Unary(op, src) => {
+                if matches!(op, ast::UnaryOp::IncrementPre | ast::UnaryOp::IncrementPost | ast::UnaryOp::DecrementPre | ast::UnaryOp::DecrementPost) && !matches!(src.as_ref(), ast::Expr::Var(_)) {
+                    // TODO: Would greatly benefit for span for each expression here
+                    self.context
+                        .report_error_message("Cannot assign to expression".to_string());
+                }
                 self.resolve_expr(src);
             }
-            ast::Expr::Var(var) => match self.variable_map.get(var) {
+            ast::Expr::Var(var) => match self.variable_maps.last().unwrap().get(var) {
                 None => {
                     self.context
                         .report_error_message(format!("Variable '{}' is not defined yet", &var));
                 }
                 Some(v) => {
-                    *var = v.clone();
+                    *var = v.name.clone();
                 }
             },
+            ast::Expr::Conditional(c, t, e) => {
+                self.resolve_expr(c);
+                self.resolve_expr(t);
+                self.resolve_expr(e);
+            }
             ast::Expr::Constant(_) => {}
         }
     }
 
-    fn make_temporary(&mut self, id: &str) -> String {
+    fn make_temporary(&self, id: &str) -> String {
         format!("{}.{}", id, self.context.unique_number())
     }
 }
