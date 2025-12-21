@@ -69,6 +69,15 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                     "goto" => {
                         add_token(start, end - start, TokenType::Goto);
                     }
+                    "switch" => {
+                        add_token(start, end - start, TokenType::Switch);
+                    }
+                    "case" => {
+                        add_token(start, end - start, TokenType::Case);
+                    }
+                    "default" => {
+                        add_token(start, end - start, TokenType::Default);
+                    }
                     _ => {
                         // Identity
                         add_token(start, end - start, TokenType::Id);

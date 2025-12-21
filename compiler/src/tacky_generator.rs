@@ -174,6 +174,38 @@ impl<'a> TackyGeneratorState<'a> {
                 self.emit_instruction(tacky::Instruction::Label(label.clone()));
                 self.generate_stmt(stmt);
             }
+            ast::Stmt::CaseLabel(label, _, stmt) => {
+                self.emit_instruction(tacky::Instruction::Label(label.clone()));
+                self.generate_stmt(stmt);
+            }
+            ast::Stmt::DefaultLabel(label, stmt) => {
+                self.emit_instruction(tacky::Instruction::Label(label.clone()));
+                self.generate_stmt(stmt);
+            }
+            ast::Stmt::Switch(cond, body, label, cases) => {
+                // Eval cond
+                let result = self.generate_expr(cond);
+                let break_label = format!("{}.break", label);
+                for c in cases {
+                    if let Some(v) = c.0 {
+                        let dst = self.make_temporary();
+                        self.emit_instruction(tacky::Instruction::Binary(
+                            tacky::BinaryOp::Equal, 
+                            dst.clone(), 
+                            result.clone(), 
+                            tacky::Value::Constant(*v)
+                        ));
+                        self.emit_instruction(tacky::Instruction::JumpIfNotZero(dst, c.1.clone()));
+                    }
+                }
+                if let Some(v) = cases.get(&None) {
+                    self.emit_instruction(tacky::Instruction::Jump(v.clone()));
+                } else {
+                    self.emit_instruction(tacky::Instruction::Jump(break_label.clone()));
+                }
+                self.generate_stmt(body);
+                self.emit_instruction(tacky::Instruction::Label(break_label));
+            }
             ast::Stmt::Null => {}
         }
     }
@@ -241,7 +273,7 @@ impl<'a> TackyGeneratorState<'a> {
                         _ => panic!(),
                     }
                 } else {
-                    panic!("Can only increment/decrement a variable");
+                    panic!("Can only exprincrement/decrement a variable");
                 }
             }
             ast::Expr::Unary(op, expr) => {

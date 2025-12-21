@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::ast;
 use crate::context::Context;
 use crate::error::{CompilerError, CompilerResult};
@@ -247,6 +249,31 @@ impl<'a> ParserState<'a> {
                 let id = self.expect_token(TokenType::Id)?;
                 self.expect_token(TokenType::SemiColon)?;
                 Ok(ast::Stmt::Goto(self.context.token_string(id).to_string()))
+            }
+            TokenType::Switch => {
+                self.take_token();
+                self.expect_token(TokenType::LeftParen)?;
+                let expr = self.parse_expr(0)?;
+                self.expect_token(TokenType::RightParen)?;
+                let body = self.parse_stmt()?;
+                Ok(ast::Stmt::Switch(expr, Box::new(body), "UNASSIGNED".to_string(), HashMap::new()))
+            }
+            TokenType::Case => {
+                self.take_token();
+                let constant = self.expect_token(TokenType::IntConstant)?;
+                let int_str = self.context.token_string(constant);
+                let int = int_str.parse().map_err(|e| {
+                    CompilerError::new_diagnostic(format!("Invalid int, {}", e), token)
+                })?;
+                self.expect_token(TokenType::Colon)?;
+                let body = self.parse_stmt()?;
+                Ok(ast::Stmt::CaseLabel("UNASSIGNED".to_string(), int, Box::new(body)))
+            }
+            TokenType::Default => {
+                self.take_token();
+                self.expect_token(TokenType::Colon)?;
+                let body = self.parse_stmt()?;
+                Ok(ast::Stmt::DefaultLabel("UNASSIGNED".to_string(), Box::new(body)))
             }
             t if t == TokenType::Id && self.peek_any(1)?.token_type == TokenType::Colon => {
                 let id = self.take_token().unwrap();

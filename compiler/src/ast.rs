@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::tokens;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -41,6 +43,9 @@ pub enum Stmt {
     ),
     LabelledStmt(String, Box<Stmt>),
     Goto(String),
+    Switch(Box<Expr>, Box<Stmt>, String, HashMap<Option<i32>, String>),
+    CaseLabel(String, i32, Box<Stmt>), 
+    DefaultLabel(String, Box<Stmt>), 
     Null,
 }
 

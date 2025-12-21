@@ -69,6 +69,7 @@ fn main() -> ExitCode {
     }
 
     let ast = semantic_analysis::goto_labels::validate(&context, ast);
+    let ast = semantic_analysis::switch_labels::validate(&context, ast);
     let ast = semantic_analysis::loop_labels::validate(&context, ast);
     let ast = semantic_analysis::variable_resolution::validate(&context, ast);
     if !context.check_status() {
