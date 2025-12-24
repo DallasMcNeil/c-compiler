@@ -1,5 +1,6 @@
 use crate::error::CompilerError;
 use crate::tokens;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -50,8 +51,11 @@ pub struct Context {
     pub file_path: PathBuf,
     pub source_code: String,
     pub line_starts: Vec<u32>,
+    // Translation unit information
+    pub symbols: HashMap<String, crate::semantic_analysis::type_checking::SymbolEntry>,
     // Other
     pub unique_counter: AtomicUsize,
+
 }
 
 impl Context {
@@ -78,6 +82,7 @@ impl Context {
             file_path: source_file,
             source_code: source,
             line_starts,
+            symbols: HashMap::new(),
             unique_counter: AtomicUsize::new(0),
         })
     }

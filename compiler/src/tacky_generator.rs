@@ -32,21 +32,23 @@ impl<'a> TackyGeneratorState<'a> {
     }
 
     fn generate_program(&mut self, ast: &ast::Program) -> tacky::Program {
-        let fns = ast.fns.iter().map(|f| self.generate_fn(f)).collect();
+        let fns = ast.fns.iter().map(|f| self.generate_fn_declaration(f)).flatten().collect();
         tacky::Program { fns }
     }
 
-    fn generate_fn(&mut self, ast: &ast::FnDef) -> tacky::FnDef {
-        self.generate_block(&ast.body);
-
-        // Emit 0 in case return wasn't emitted
-        self.emit_instruction(tacky::Instruction::Return(tacky::Value::Constant(0)));
-
-        let mut instructions = vec![];
-        std::mem::swap(&mut self.current_instructions, &mut instructions);
-        tacky::FnDef {
-            id: ast.id.clone(),
-            instructions,
+    fn generate_fn_declaration(&mut self, ast: &ast::FnDeclaration) -> Option<tacky::FnDef> {
+        if let Some(body) = ast.body.as_ref() {
+            self.generate_block(&body);
+            self.emit_instruction(tacky::Instruction::Return(tacky::Value::Constant(0)));
+            let mut instructions = vec![];
+            std::mem::swap(&mut self.current_instructions, &mut instructions);
+            Some(tacky::FnDef {
+                id: ast.id.clone(),
+                params:ast.params.clone(),
+                instructions,
+            })
+        } else {
+            None
         }
     }
 
@@ -59,7 +61,9 @@ impl<'a> TackyGeneratorState<'a> {
     fn generate_block_item(&mut self, ast: &ast::BlockItem) {
         match ast {
             ast::BlockItem::Declaration(d) => {
-                self.generate_declaration(d);
+                if let ast::Declaration::Var(v) = d {
+                    self.generate_var_declaration(v);
+                }
             }
             ast::BlockItem::Stmt(s) => {
                 self.generate_stmt(s);
@@ -67,7 +71,7 @@ impl<'a> TackyGeneratorState<'a> {
         }
     }
 
-    fn generate_declaration(&mut self, ast: &ast::Declaration) {
+    fn generate_var_declaration(&mut self, ast: &ast::VariableDeclaration) {
         if let Some(e) = ast.expr.as_ref() {
             let right = self.generate_expr(e);
             self.emit_instruction(tacky::Instruction::Copy(
@@ -135,7 +139,7 @@ impl<'a> TackyGeneratorState<'a> {
                 let break_label = format!("{}.break", &label);
                 match init {
                     ast::ForInit::Declaration(d) => {
-                        self.generate_declaration(d);
+                        self.generate_var_declaration(d);
                     }
                     ast::ForInit::Expression(e) => {
                         if let Some(e) = e {
@@ -170,7 +174,7 @@ impl<'a> TackyGeneratorState<'a> {
             ast::Stmt::Goto(label) => {
                 self.emit_instruction(tacky::Instruction::Jump(label.clone()));
             }
-            ast::Stmt::LabelledStmt(label, stmt) => {
+            ast::Stmt::Label(label, stmt) => {
                 self.emit_instruction(tacky::Instruction::Label(label.clone()));
                 self.generate_stmt(stmt);
             }
@@ -379,6 +383,15 @@ impl<'a> TackyGeneratorState<'a> {
                 self.emit_instruction(tacky::Instruction::Label(end_label));
                 result
             }
+            ast::Expr::FunctionCall(name, args) => {
+                let mut args_tacky = vec![];
+                for a in args.iter() {
+                    args_tacky.push(self.generate_expr(a));
+                }
+                let result = self.make_temporary();
+                self.emit_instruction(tacky::Instruction::FnCall(name.clone(), args_tacky, result.clone()));
+                result
+            } 
         }
     }
 }

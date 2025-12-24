@@ -31,7 +31,7 @@ impl<'a> AnalysisState<'a> {
 
     fn register_goto(&mut self, id: &str) -> String {
         if let Some(e) = self.id_to_label.get_mut(id) {
-            return e.name.clone();
+            e.name.clone()
         } else {
             let label = self.make_label();
             let entry = LabelEntry {
@@ -39,7 +39,7 @@ impl<'a> AnalysisState<'a> {
                 label_defined: false,
             };
             self.id_to_label.insert(id.to_string(), entry);
-            return label;
+            label
         }
     }
 
@@ -50,7 +50,7 @@ impl<'a> AnalysisState<'a> {
                     .report_error_message(format!("Label '{}' defined more than once", e.name));
             }
             e.label_defined = true;
-            return e.name.clone();
+            e.name.clone()
         } else {
             let label = self.make_label();
             let entry = LabelEntry {
@@ -58,14 +58,17 @@ impl<'a> AnalysisState<'a> {
                 label_defined: true,
             };
             self.id_to_label.insert(id.to_string(), entry);
-            return label;
+            label
         }
     }
 
     fn validate(&mut self, ast: &mut ast::Program) {
         for f in ast.fns.iter_mut() {
             self.id_to_label.clear();
-            self.resolve_block(&mut f.body);
+            if let Some(body) = f.body.as_mut() {
+                self.resolve_block(body);
+            }
+            // Check for any GOTO that doesn't have a label
             for l in self.id_to_label.iter() {
                 if !l.1.label_defined {
                     self.context
@@ -78,7 +81,7 @@ impl<'a> AnalysisState<'a> {
     fn resolve_block(&mut self, block: &mut ast::Block) {
         for b in block.items.iter_mut() {
             match b {
-                ast::BlockItem::Declaration(d) => {}
+                ast::BlockItem::Declaration(_) => {}
                 ast::BlockItem::Stmt(s) => {
                     self.resolve_stmt(s);
                 }
@@ -88,9 +91,9 @@ impl<'a> AnalysisState<'a> {
 
     fn resolve_stmt(&mut self, stmt: &mut ast::Stmt) {
         match stmt {
-            ast::Stmt::Expr(e) => {}
-            ast::Stmt::Return(e) => {}
-            ast::Stmt::If(c, t, e) => {
+            ast::Stmt::Expr(_) => {}
+            ast::Stmt::Return(_) => {}
+            ast::Stmt::If(_, t, e) => {
                 self.resolve_stmt(t);
                 if let Some(e) = e {
                     self.resolve_stmt(e);
@@ -102,20 +105,20 @@ impl<'a> AnalysisState<'a> {
             ast::Stmt::Null => {}
             ast::Stmt::Break(_) => {}
             ast::Stmt::Continue(_) => {}
-            ast::Stmt::While(cond, body, label) => {
+            ast::Stmt::While(_, body, _) => {
                 self.resolve_stmt(body);
             }
-            ast::Stmt::DoWhile(body, cond, label) => {
+            ast::Stmt::DoWhile(body, _, _) => {
                 self.resolve_stmt(body);
             }
-            ast::Stmt::For(init, cond, post, body, label) => {
+            ast::Stmt::For(_, _, _, body, _) => {
                 self.resolve_stmt(body);
             }
             ast::Stmt::Goto(label) => {
-                *label = self.register_goto(&label);
+                *label = self.register_goto(label);
             }
-            ast::Stmt::LabelledStmt(label, stmt) => {
-                *label = self.register_label(&label);
+            ast::Stmt::Label(label, stmt) => {
+                *label = self.register_label(label);
                 self.resolve_stmt(stmt);
             }
             ast::Stmt::DefaultLabel(_, stmt) => {

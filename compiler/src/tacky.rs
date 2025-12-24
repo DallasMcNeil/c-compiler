@@ -8,6 +8,7 @@ pub struct Program {
 #[derive(Debug, PartialEq, Eq)]
 pub struct FnDef {
     pub id: String,
+    pub params: Vec<String>,
     pub instructions: Vec<Instruction>,
 }
 
@@ -21,6 +22,7 @@ pub enum Instruction {
     JumpIfZero(Value, String),
     JumpIfNotZero(Value, String),
     Label(String),
+    FnCall(String, Vec<Value>, Value),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]

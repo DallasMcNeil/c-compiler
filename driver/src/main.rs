@@ -25,6 +25,9 @@ struct Args {
     /// Output program assembly
     #[arg(short = 'S')]
     assemble: bool,
+    /// Compile to object file 
+    #[arg(short = 'c')]
+    object: bool,
     /// Source C file to compile
     source: PathBuf,
 }
@@ -94,7 +97,24 @@ fn main() -> ExitCode {
     std::fs::remove_file(&preprocessed_file).expect("Could not remove preprocessed file");
 
     // Link file
-    if !args.assemble {
+    if args.assemble {
+        return ExitCode::SUCCESS;
+    } else if args.object {
+        let object_file = source_file.with_extension("o");
+        let status = std::process::Command::new("gcc")
+            .arg("-c")
+            .arg(&assembly_file)
+            .arg("-o")
+            .arg(&object_file)
+            .spawn()
+            .expect("Could not execute assembler/linker")
+            .wait()
+            .unwrap();
+        if !status.success() {
+            println!("Assembler or linker failed");
+            return ExitCode::from(status.code().unwrap_or(1) as u8);
+        }
+    } else {
         let status = std::process::Command::new("gcc")
             .arg(&assembly_file)
             .arg("-o")
@@ -107,8 +127,9 @@ fn main() -> ExitCode {
             println!("Assembler or linker failed");
             return ExitCode::from(status.code().unwrap_or(1) as u8);
         }
-        std::fs::remove_file(&assembly_file).expect("Could not remove assembly file");
     }
+
+    std::fs::remove_file(&assembly_file).expect("Could not remove assembly file");
 
     ExitCode::SUCCESS
 }

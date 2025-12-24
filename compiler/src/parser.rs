@@ -31,6 +31,14 @@ impl<'a> ParserState<'a> {
         Some(token)
     }
 
+    fn check_token(&self, offset: usize, token_type: TokenType) -> bool {
+        if (self.current_token + offset) >= self.tokens.len() {
+            return false;
+        }
+        let token = self.tokens[self.current_token + offset];
+        token.token_type == token_type
+    }
+
     fn take_token(&mut self) -> Option<Token> {
         if self.current_token >= self.tokens.len() {
             return None;
@@ -61,42 +69,85 @@ impl<'a> ParserState<'a> {
             .ok_or_else(|| CompilerError::new_message("Unexpected EOF".to_string()))
     }
 
-    fn expect_eof(&mut self) -> CompilerResult<()> {
-        if let Some(t) = self.take_token() {
-            return Err(CompilerError::new_diagnostic(
-                format!("Expected EOF but found '{}'", t.token_type),
-                t,
-            ));
-        }
-        Ok(())
-    }
+    // Each function expects to be able to parse it's string of tokens
+    // e.g if parse_stmt is called, a stmt should be there ready to parse
+    // the calling function must check that it can be parsed and call the
+    // right function.
 
     fn parse_program(&mut self) -> ast::Program {
-        let mut fns: Vec<ast::FnDef> = vec![];
+        let mut fns: Vec<ast::FnDeclaration> = vec![];
 
-        match self.parse_fn_def() {
-            Ok(f) => fns.push(f),
-            Err(e) => self.context.report_error(e),
-        };
-
-        if let Err(e) = self.expect_eof() {
-            self.context.report_error(e);
+        while self.peek_token(0).is_some() {
+            match self.parse_fn_declaration() {
+                Ok(f) => fns.push(f),
+                Err(e) => self.context.report_error(e),
+            };
         }
 
         ast::Program { fns }
     }
 
-    fn parse_fn_def(&mut self) -> CompilerResult<ast::FnDef> {
+    fn parse_declaration(&mut self) -> CompilerResult<ast::Declaration> {
+        if self.check_token(2, TokenType::LeftParen) {
+            let fn_decl = self.parse_fn_declaration()?;
+            Ok(ast::Declaration::Fn(fn_decl))
+        } else {
+            let var_decl = self.parse_var_declaration()?;
+            Ok(ast::Declaration::Var(var_decl))
+        }
+    }
+
+    fn parse_fn_declaration(&mut self) -> CompilerResult<ast::FnDeclaration> {
         self.expect_token(TokenType::Int)?;
         let id = self.expect_token(TokenType::Id)?;
         self.expect_token(TokenType::LeftParen)?;
-        self.expect_token(TokenType::Void)?;
+        let mut params = vec![];
+        if self.check_token(0, TokenType::Void) {
+            self.take_token();
+        } else {
+            loop {
+                self.expect_token(TokenType::Int)?;
+                let id = self.expect_token(TokenType::Id)?;
+                params.push(self.context.token_string(id).to_string());
+                if self.check_token(0, TokenType::Comma) {
+                    self.take_token(); 
+                } else {
+                    break;
+                }
+            }
+        }
         self.expect_token(TokenType::RightParen)?;
-        let body = self.parse_block()?;
-        Ok(ast::FnDef {
+        let mut body = None;
+        if self.check_token(0, TokenType::LeftBrace) {
+            body = Some(self.parse_block()?);
+        } else {
+            self.expect_token(TokenType::SemiColon)?;
+        }
+        Ok(ast::FnDeclaration {
             id: self.context.token_string(id).to_string(),
+            params,
             body,
         })
+    }
+
+    fn parse_var_declaration(&mut self) -> CompilerResult<ast::VariableDeclaration> {
+        self.expect_token(TokenType::Int)?;
+        let id = self.expect_token(TokenType::Id)?;
+        if self.check_token(0, TokenType::Equal) {
+            self.take_token();
+            let expr = self.parse_expr(0)?;
+            self.expect_token(TokenType::SemiColon)?;
+            Ok(ast::VariableDeclaration {
+                name: self.context.token_string(id).to_string(),
+                expr: Some(expr),
+            })
+        } else {
+            self.expect_token(TokenType::SemiColon)?;
+            Ok(ast::VariableDeclaration {
+                name: self.context.token_string(id).to_string(),
+                expr: None,
+            })
+        }
     }
 
     fn parse_block(&mut self) -> CompilerResult<ast::Block> {
@@ -117,29 +168,6 @@ impl<'a> ParserState<'a> {
         } else {
             let stmt = self.parse_stmt()?;
             Ok(ast::BlockItem::Stmt(stmt))
-        }
-    }
-
-    fn parse_declaration(&mut self) -> CompilerResult<ast::Declaration> {
-        self.expect_token(TokenType::Int)?;
-        let id = self.expect_token(TokenType::Id)?;
-        if self
-            .peek_token(0)
-            .is_some_and(|t| t.token_type == TokenType::Equal)
-        {
-            self.take_token();
-            let expr = self.parse_expr(0)?;
-            self.expect_token(TokenType::SemiColon)?;
-            Ok(ast::Declaration {
-                name: self.context.token_string(id).to_string(),
-                expr: Some(expr),
-            })
-        } else {
-            self.expect_token(TokenType::SemiColon)?;
-            Ok(ast::Declaration {
-                name: self.context.token_string(id).to_string(),
-                expr: None,
-            })
         }
     }
 
@@ -210,7 +238,7 @@ impl<'a> ParserState<'a> {
                 self.take_token();
                 self.expect_token(TokenType::LeftParen)?;
                 let init = match self.peek_any(0)?.token_type {
-                    TokenType::Int => ast::ForInit::Declaration(self.parse_declaration()?),
+                    TokenType::Int => ast::ForInit::Declaration(self.parse_var_declaration()?),
                     TokenType::SemiColon => {
                         self.take_token();
                         ast::ForInit::Expression(None)
@@ -279,7 +307,7 @@ impl<'a> ParserState<'a> {
                 let id = self.take_token().unwrap();
                 self.take_token();
                 let stmt = Box::new(self.parse_stmt()?);
-                Ok(ast::Stmt::LabelledStmt(
+                Ok(ast::Stmt::Label(
                     self.context.token_string(id).to_string(),
                     stmt,
                 ))
@@ -364,6 +392,29 @@ impl<'a> ParserState<'a> {
                     self.expect_token(TokenType::Colon)?;
                     let else_expr = self.parse_expr(token.token_type.precedence())?;
                     left = Box::new(ast::Expr::Conditional(left, then, else_expr))
+                }
+                TokenType::LeftParen => {
+                    let paren = self.take_token().unwrap();
+                    let id = if let ast::Expr::Var(v) = left.as_ref() {
+                        v.clone()
+                    } else {
+                        dbg!(left);
+                        return Err(CompilerError::new_diagnostic("Expression is not a function".to_string(), paren));
+                    };
+
+                    let mut args = vec![];
+                    loop {
+                        if self.check_token(0, TokenType::RightParen) {
+                            self.take_token();
+                            break;
+                        }
+                        if !args.is_empty() {
+                            self.expect_token(TokenType::Comma)?;
+                        }
+                        let expr = self.parse_expr(0)?;
+                        args.push(expr);
+                    }
+                    left = Box::new(ast::Expr::FunctionCall(id, args))
                 }
                 _ => break,
             }

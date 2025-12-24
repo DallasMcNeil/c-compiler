@@ -1,16 +1,15 @@
 use std::collections::HashMap;
 
-use crate::tokens;
-
 #[derive(Debug, PartialEq, Eq)]
 pub struct Program {
-    pub fns: Vec<FnDef>,
+    pub fns: Vec<FnDeclaration>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct FnDef {
+pub struct FnDeclaration {
     pub id: String,
-    pub body: Block,
+    pub params: Vec<String>,
+    pub body: Option<Block>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -41,7 +40,7 @@ pub enum Stmt {
         Box<Stmt>,
         String,
     ),
-    LabelledStmt(String, Box<Stmt>),
+    Label(String, Box<Stmt>),
     Goto(String),
     Switch(Box<Expr>, Box<Stmt>, String, HashMap<Option<i32>, String>),
     CaseLabel(String, i32, Box<Stmt>), 
@@ -51,12 +50,18 @@ pub enum Stmt {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ForInit {
-    Declaration(Declaration),
+    Declaration(VariableDeclaration),
     Expression(Option<Box<Expr>>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Declaration {
+pub enum Declaration {
+    Fn(FnDeclaration),
+    Var(VariableDeclaration),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct VariableDeclaration {
     pub name: String,
     pub expr: Option<Box<Expr>>,
 }
@@ -69,6 +74,7 @@ pub enum Expr {
     Binary(BinaryOp, Box<Expr>, Box<Expr>),
     Assignment(AssignmentOp, Box<Expr>, Box<Expr>),
     Conditional(Box<Expr>, Box<Expr>, Box<Expr>),
+    FunctionCall(String, Vec<Box<Expr>>)
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]

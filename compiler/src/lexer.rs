@@ -145,6 +145,10 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                 add_token(pos.get(), 1, TokenType::QuestionMark);
                 consume();
             }
+            b',' => {
+                add_token(pos.get(), 1, TokenType::Comma);
+                consume();
+            }
             b'+' => {
                 if peek(1).is_some_and(|c| c == b'+') {
                     add_token(pos.get(), 2, TokenType::TwoPlus);

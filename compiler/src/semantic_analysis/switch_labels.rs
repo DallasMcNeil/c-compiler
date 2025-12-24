@@ -59,15 +59,16 @@ impl<'a> AnalysisState<'a> {
 
     fn validate(&mut self, ast: &mut ast::Program) {
         for f in ast.fns.iter_mut() {
-            // Clear variable map for each function
-            self.resolve_block(&mut f.body);
+            if let Some(body) = f.body.as_mut() {
+                self.resolve_block(body);
+            }
         }
     }
 
     fn resolve_block(&mut self, block: &mut ast::Block) {
         for b in block.items.iter_mut() {
             match b {
-                ast::BlockItem::Declaration(d) => {}
+                ast::BlockItem::Declaration(_) => {}
                 ast::BlockItem::Stmt(s) => {
                     self.resolve_stmt(s);
                 }
@@ -77,9 +78,9 @@ impl<'a> AnalysisState<'a> {
 
     fn resolve_stmt(&mut self, stmt: &mut ast::Stmt) {
         match stmt {
-            ast::Stmt::Expr(e) => {}
-            ast::Stmt::Return(e) => {}
-            ast::Stmt::If(c, t, e) => {
+            ast::Stmt::Expr(_) => {}
+            ast::Stmt::Return(_) => {}
+            ast::Stmt::If(_, t, e) => {
                 self.resolve_stmt(t);
                 if let Some(e) = e {
                     self.resolve_stmt(e);
@@ -90,18 +91,18 @@ impl<'a> AnalysisState<'a> {
             }
             ast::Stmt::Null => {}
             ast::Stmt::Break(_) => {}
-            ast::Stmt::Continue(label) => {}
-            ast::Stmt::While(cond, body, label) => {
+            ast::Stmt::Continue(_) => {}
+            ast::Stmt::While(_, body, _) => {
                 self.resolve_stmt(body);
             }
-            ast::Stmt::DoWhile(body, cond, label) => {
+            ast::Stmt::DoWhile(body, _, _) => {
                 self.resolve_stmt(body);
             }
-            ast::Stmt::For(init, cond, post, body, label) => {
+            ast::Stmt::For(_, _, _, body, _) => {
                 self.resolve_stmt(body);
             }
             ast::Stmt::Goto(_) => {}
-            ast::Stmt::LabelledStmt(_, stmt) => {
+            ast::Stmt::Label(_, stmt) => {
                 self.resolve_stmt(stmt);
             }
             ast::Stmt::DefaultLabel(label, stmt) => {

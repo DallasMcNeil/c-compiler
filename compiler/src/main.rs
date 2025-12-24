@@ -40,7 +40,7 @@ struct Args {
 fn main() -> ExitCode {
     let args = Args::parse();
 
-    let context = match context::Context::new(args.source.clone()) {
+    let mut context = match context::Context::new(args.source.clone()) {
         Ok(t) => t,
         Err(e) => {
             eprintln!("Failed to open '{}', {}", args.source.display(), e);
@@ -68,10 +68,15 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    // Semantic analysis and AST modifications
+    // Loop and other label resolution
     let ast = semantic_analysis::goto_labels::validate(&context, ast);
     let ast = semantic_analysis::switch_labels::validate(&context, ast);
     let ast = semantic_analysis::loop_labels::validate(&context, ast);
-    let ast = semantic_analysis::variable_resolution::validate(&context, ast);
+    // Identifiers
+    let ast = semantic_analysis::identifier_resolution::validate(&context, ast);
+    // Type checking
+    let ast = semantic_analysis::type_checking::validate(&mut context, ast);
     if !context.check_status() {
         println!("Failed to validate program");
         return ExitCode::FAILURE;
@@ -101,7 +106,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let assembly = assembly.emit();
+    let assembly = assembly.emit(&context);
 
     let assembly_file = args.source.with_extension("s");
     std::fs::write(assembly_file, assembly).expect("Could not write assembly");

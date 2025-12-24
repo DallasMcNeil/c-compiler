@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use crate::ast;
 use crate::context::Context;
 
@@ -65,15 +63,16 @@ impl<'a> AnalysisState<'a> {
 
     fn validate(&mut self, ast: &mut ast::Program) {
         for f in ast.fns.iter_mut() {
-            // Clear variable map for each function
-            self.resolve_block(&mut f.body);
+            if let Some(body) = f.body.as_mut() {
+                self.resolve_block(body);
+            }
         }
     }
 
     fn resolve_block(&mut self, block: &mut ast::Block) {
         for b in block.items.iter_mut() {
             match b {
-                ast::BlockItem::Declaration(d) => {}
+                ast::BlockItem::Declaration(_) => {}
                 ast::BlockItem::Stmt(s) => {
                     self.resolve_stmt(s);
                 }
@@ -83,9 +82,9 @@ impl<'a> AnalysisState<'a> {
 
     fn resolve_stmt(&mut self, stmt: &mut ast::Stmt) {
         match stmt {
-            ast::Stmt::Expr(e) => {}
-            ast::Stmt::Return(e) => {}
-            ast::Stmt::If(c, t, e) => {
+            ast::Stmt::Expr(_) => {}
+            ast::Stmt::Return(_) => {}
+            ast::Stmt::If(_, t, e) => {
                 self.resolve_stmt(t);
                 if let Some(e) = e {
                     self.resolve_stmt(e);
@@ -101,26 +100,26 @@ impl<'a> AnalysisState<'a> {
             ast::Stmt::Continue(label) => {
                 *label = self.get_continue_label();
             }
-            ast::Stmt::While(cond, body, label) => {
+            ast::Stmt::While(_, body, label) => {
                 self.push_loop_label("WHILE");
                 *label = self.get_continue_label();
                 self.resolve_stmt(body);
                 self.pop_loop_label();
             }
-            ast::Stmt::DoWhile(body, cond, label) => {
+            ast::Stmt::DoWhile(body, _, label) => {
                 self.push_loop_label("DOWHILE");
                 *label = self.get_continue_label();
                 self.resolve_stmt(body);
                 self.pop_loop_label();
             }
-            ast::Stmt::For(init, cond, post, body, label) => {
+            ast::Stmt::For(_, _, _, body, label) => {
                 self.push_loop_label("FOR");
                 *label = self.get_continue_label();
                 self.resolve_stmt(body);
                 self.pop_loop_label();
             }
             ast::Stmt::Goto(_) => {}
-            ast::Stmt::LabelledStmt(_, stmt) => {
+            ast::Stmt::Label(_, stmt) => {
                 self.resolve_stmt(stmt);
             }
             ast::Stmt::DefaultLabel(_, stmt) => {

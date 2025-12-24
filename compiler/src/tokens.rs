@@ -60,10 +60,11 @@ pub enum TokenType {
     TwoRightAngleEqual,
     Colon,
     QuestionMark,
+    Comma,
 }
 
 // Precedence of ++ and -- is different depending on prefix or postfix
-// We want to manually specify those values here
+// We want to manually specify PREFIX values here
 pub const PREFIX_INCREMENT_PRECEDENCE: u32 = 55;
 pub const PREFIX_DECREMENT_PRECEDENCE: u32 = 55;
 pub const UNARY_PRECEDENCE: u32 = 55;
@@ -73,6 +74,7 @@ impl TokenType {
     pub fn precedence(&self) -> u32 {
         // https://en.cppreference.com/w/c/language/operator_precedence.html
         match self {
+            TokenType::LeftParen => 65,
             TokenType::TwoPlus => 60,   // Postfix
             TokenType::TwoHyphen => 60, // Postfix
             TokenType::Asterisk => 50,
@@ -223,6 +225,7 @@ impl std::fmt::Display for TokenType {
             TokenType::TwoRightAngleEqual => ">>=",
             TokenType::Colon => ":",
             TokenType::QuestionMark => "?",
+            TokenType::Comma => ",",
         };
         write!(f, "{}", string)
     }

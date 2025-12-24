@@ -13,6 +13,8 @@ struct AssemblyGeneratorState<'a> {
 }
 
 impl<'a> AssemblyGeneratorState<'a> {
+    const ARG_REGISTERS:[Reg;6] = [Reg::DI, Reg::SI, Reg::DX, Reg::CX, Reg::R8, Reg::R9];
+
     fn generate(&mut self, tacky: tacky::Program) -> assembly::Program {
         let mut program = self.generate_program(tacky);
         self.replace_pseudoregisters(&mut program);
@@ -27,6 +29,23 @@ impl<'a> AssemblyGeneratorState<'a> {
 
     fn generate_fn(&self, ast: tacky::FnDef) -> assembly::FnDef {
         let mut instructions = vec![];
+        let (reg_params, stack_params) = ast.params.split_at_checked(Self::ARG_REGISTERS.len()).unwrap_or((ast.params.as_slice(), &[]));
+        for r in reg_params.iter().enumerate() {
+            instructions.push(
+                Instruction::Mov(
+                    Operand::Reg(Self::ARG_REGISTERS[r.0]),
+                    Operand::Pseudo(r.1.clone())
+                )
+            );
+        }
+        for s in stack_params.iter().enumerate() {
+            instructions.push(
+                Instruction::Mov(
+                    Operand::Stack(((s.0 + 2) as i32)*8),
+                    Operand::Pseudo(s.1.clone())
+                )
+            );
+        }
         for i in ast.instructions {
             match i {
                 tacky::Instruction::Unary(op, dst, src) => {
@@ -191,12 +210,48 @@ impl<'a> AssemblyGeneratorState<'a> {
                 tacky::Instruction::Label(label) => {
                     instructions.push(Instruction::Label(label));
                 }
+                tacky::Instruction::FnCall(name,args,result) => {
+                    let (reg_args, stack_args) = args.split_at_checked(Self::ARG_REGISTERS.len()).unwrap_or((args.as_slice(), &[]));
+                    // Calculate required stack padding
+                    let stack_padding = (stack_args.len() % 2) * 8;
+                    if stack_padding > 0 {
+                        instructions.push(Instruction::AllocateStack(stack_padding as i32));
+                    }
+
+                    for r in reg_args.iter().enumerate() {
+                        instructions.push(Instruction::Mov(r.1.clone().into(), Operand::Reg(Self::ARG_REGISTERS[r.0])));
+                    }
+                    for r in stack_args.iter().rev() {
+                        match r.clone().into() {
+                            o if matches!(o, Operand::Imm(_) | Operand::Reg(_)) => {
+                                instructions.push(Instruction::Push(o))
+                            }
+                            o => {
+                                instructions.push(Instruction::Mov(o, Operand::Reg(Reg::AX)));
+                                instructions.push(Instruction::Push(Operand::Reg(Reg::AX)));
+                            }
+                        }
+                    }
+
+                    if self.context.symbols.get(&name).unwrap().defined {
+                        instructions.push(Instruction::Call(name));
+                    } else {
+                        instructions.push(Instruction::Call(format!("{}@PLT", name)));
+                    }
+                    
+                    let bytes_to_remove = 8 * stack_args.len() + stack_padding;
+                    if bytes_to_remove > 0 {
+                        instructions.push(Instruction::DeallocateStack(bytes_to_remove as i32));
+                    }
+
+                    instructions.push(Instruction::Mov(Operand::Reg(Reg::AX), result.into()));
+                }
             }
         }
 
         assembly::FnDef {
             name: ast.id,
-            stack_size: 0,
+            stack_size: ast.params.len() as i32 * 8,
             instructions,
         }
     }
@@ -245,10 +300,11 @@ impl<'a> AssemblyGeneratorState<'a> {
                     Instruction::SetCc(_, src) => {
                         replace(src);
                     }
-                    Instruction::Movb(_, _) => {
-                        // TODO: Movb is temporary until type system is in place
-                        panic!("Can't use MOVB yet");
+                    Instruction::Push(src) => {
+                        replace(src);
                     }
+                    Instruction::DeallocateStack(_) => {}
+                    Instruction::Call(_) => {}
                 }
             }
         }
@@ -259,8 +315,9 @@ impl<'a> AssemblyGeneratorState<'a> {
             // I hate this whole thing, must be a far better way to iter through and change contents
             let mut instructions = vec![];
             std::mem::swap(&mut instructions, &mut f.instructions);
+            // Round up to nearest 16
             f.instructions
-                .push(Instruction::AllocateStack(f.stack_size));
+                .push(Instruction::AllocateStack((f.stack_size + 15) & !15));
             for i in instructions.into_iter() {
                 match i {
                     // Mov can't be between stack addresses
@@ -319,9 +376,9 @@ impl<'a> AssemblyGeneratorState<'a> {
                         // What if value in memory/register is more than 255?
                         // I think this may break
                         f.instructions
-                            .push(Instruction::Movb(src, Operand::Reg(Reg::CL)));
+                            .push(Instruction::Mov(src, Operand::Reg(Reg::CX)));
                         f.instructions
-                            .push(Instruction::Binary(op, Operand::Reg(Reg::CL), dst));
+                            .push(Instruction::Binary(op, Operand::Reg(Reg::CX), dst));
                     }
                     // Mul must use register for destination
                     Instruction::Binary(op, src, dst)
