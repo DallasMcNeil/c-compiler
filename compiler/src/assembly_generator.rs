@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::assembly::{Instruction, Operand, Reg};
+use crate::semantic_analysis::type_checking;
 use crate::{assembly, context::Context, tacky};
 
 pub fn generate(context: &Context, tacky: tacky::Program) -> assembly::Program {
@@ -13,7 +14,7 @@ struct AssemblyGeneratorState<'a> {
 }
 
 impl<'a> AssemblyGeneratorState<'a> {
-    const ARG_REGISTERS:[Reg;6] = [Reg::DI, Reg::SI, Reg::DX, Reg::CX, Reg::R8, Reg::R9];
+    const ARG_REGISTERS: [Reg; 6] = [Reg::DI, Reg::SI, Reg::DX, Reg::CX, Reg::R8, Reg::R9];
 
     fn generate(&mut self, tacky: tacky::Program) -> assembly::Program {
         let mut program = self.generate_program(tacky);
@@ -22,29 +23,43 @@ impl<'a> AssemblyGeneratorState<'a> {
         program
     }
 
+    fn is_function_global(&self, name: &String) -> bool {
+        if let type_checking::SymbolAttr::Fn { defined:_, global } = self.context.symbols.get(name).unwrap().attr {
+            global
+        } else {
+            false
+        }
+    }
+
     fn generate_program(&self, tacky: tacky::Program) -> assembly::Program {
         let fns = tacky.fns.into_iter().map(|f| self.generate_fn(f)).collect();
-        assembly::Program { fns }
+        let vars = tacky.vars.into_iter().map(|v|
+            assembly::StackVar {
+                name: v.id,
+                global: v.global,
+                init: v.init         
+            }
+        ).collect();
+        assembly::Program { fns, vars }
     }
 
     fn generate_fn(&self, ast: tacky::FnDef) -> assembly::FnDef {
         let mut instructions = vec![];
-        let (reg_params, stack_params) = ast.params.split_at_checked(Self::ARG_REGISTERS.len()).unwrap_or((ast.params.as_slice(), &[]));
+        let (reg_params, stack_params) = ast
+            .params
+            .split_at_checked(Self::ARG_REGISTERS.len())
+            .unwrap_or((ast.params.as_slice(), &[]));
         for r in reg_params.iter().enumerate() {
-            instructions.push(
-                Instruction::Mov(
-                    Operand::Reg(Self::ARG_REGISTERS[r.0]),
-                    Operand::Pseudo(r.1.clone())
-                )
-            );
+            instructions.push(Instruction::Mov(
+                Operand::Reg(Self::ARG_REGISTERS[r.0]),
+                Operand::Pseudo(r.1.clone()),
+            ));
         }
         for s in stack_params.iter().enumerate() {
-            instructions.push(
-                Instruction::Mov(
-                    Operand::Stack(((s.0 + 2) as i32)*8),
-                    Operand::Pseudo(s.1.clone())
-                )
-            );
+            instructions.push(Instruction::Mov(
+                Operand::Stack(((s.0 + 2) as i32) * 8),
+                Operand::Pseudo(s.1.clone()),
+            ));
         }
         for i in ast.instructions {
             match i {
@@ -210,8 +225,10 @@ impl<'a> AssemblyGeneratorState<'a> {
                 tacky::Instruction::Label(label) => {
                     instructions.push(Instruction::Label(label));
                 }
-                tacky::Instruction::FnCall(name,args,result) => {
-                    let (reg_args, stack_args) = args.split_at_checked(Self::ARG_REGISTERS.len()).unwrap_or((args.as_slice(), &[]));
+                tacky::Instruction::FnCall(name, args, result) => {
+                    let (reg_args, stack_args) = args
+                        .split_at_checked(Self::ARG_REGISTERS.len())
+                        .unwrap_or((args.as_slice(), &[]));
                     // Calculate required stack padding
                     let stack_padding = (stack_args.len() % 2) * 8;
                     if stack_padding > 0 {
@@ -219,7 +236,10 @@ impl<'a> AssemblyGeneratorState<'a> {
                     }
 
                     for r in reg_args.iter().enumerate() {
-                        instructions.push(Instruction::Mov(r.1.clone().into(), Operand::Reg(Self::ARG_REGISTERS[r.0])));
+                        instructions.push(Instruction::Mov(
+                            r.1.clone().into(),
+                            Operand::Reg(Self::ARG_REGISTERS[r.0]),
+                        ));
                     }
                     for r in stack_args.iter().rev() {
                         match r.clone().into() {
@@ -233,12 +253,12 @@ impl<'a> AssemblyGeneratorState<'a> {
                         }
                     }
 
-                    if self.context.symbols.get(&name).unwrap().defined {
+                    if self.is_function_global(&name) {
                         instructions.push(Instruction::Call(name));
                     } else {
                         instructions.push(Instruction::Call(format!("{}@PLT", name)));
                     }
-                    
+
                     let bytes_to_remove = 8 * stack_args.len() + stack_padding;
                     if bytes_to_remove > 0 {
                         instructions.push(Instruction::DeallocateStack(bytes_to_remove as i32));
@@ -249,10 +269,12 @@ impl<'a> AssemblyGeneratorState<'a> {
             }
         }
 
+        let global = self.is_function_global(&ast.id); 
         assembly::FnDef {
             name: ast.id,
             stack_size: ast.params.len() as i32 * 8,
             instructions,
+            global,
         }
     }
 
@@ -261,6 +283,12 @@ impl<'a> AssemblyGeneratorState<'a> {
             let mut allocations = HashMap::<String, i32>::new();
             let mut replace = |operand: &mut Operand| {
                 if let Operand::Pseudo(n) = operand {
+                    if let Some(s) = self.context.symbols.get(n) {
+                        if let type_checking::SymbolAttr::VarStatic { initial_value:_, global:_ } = s.attr {
+                            *operand = Operand::Data(n.clone());
+                            return;
+                        }
+                    }
                     match allocations.get(n) {
                         None => {
                             f.stack_size += 4;
@@ -318,11 +346,11 @@ impl<'a> AssemblyGeneratorState<'a> {
             // Round up to nearest 16
             f.instructions
                 .push(Instruction::AllocateStack((f.stack_size + 15) & !15));
+            let is_mem = |o:&Operand| matches!(o, Operand::Stack(_) | Operand::Data(_));
             for i in instructions.into_iter() {
                 match i {
                     // Mov can't be between stack addresses
-                    Instruction::Mov(src, dst)
-                        if matches!(src, Operand::Stack(_)) && matches!(dst, Operand::Stack(_)) =>
+                    Instruction::Mov(src, dst) if is_mem(&src) && is_mem(&dst) =>
                     {
                         f.instructions
                             .push(Instruction::Mov(src, Operand::Reg(Reg::R10)));
@@ -331,7 +359,7 @@ impl<'a> AssemblyGeneratorState<'a> {
                     }
                     // Cmp can't be between stack addresses
                     Instruction::Cmp(src, dst)
-                        if matches!(src, Operand::Stack(_)) && matches!(dst, Operand::Stack(_)) =>
+                        if is_mem(&src) && is_mem(&dst) =>
                     {
                         f.instructions
                             .push(Instruction::Mov(src, Operand::Reg(Reg::R10)));
@@ -359,8 +387,8 @@ impl<'a> AssemblyGeneratorState<'a> {
                             || op == assembly::BinaryOp::And
                             || op == assembly::BinaryOp::Or
                             || op == assembly::BinaryOp::Xor)
-                            && matches!(src, Operand::Stack(_))
-                            && matches!(dst, Operand::Stack(_)) =>
+                            && is_mem(&src)
+                            && is_mem(&dst) =>
                     {
                         f.instructions
                             .push(Instruction::Mov(src, Operand::Reg(Reg::R10)));
@@ -382,7 +410,7 @@ impl<'a> AssemblyGeneratorState<'a> {
                     }
                     // Mul must use register for destination
                     Instruction::Binary(op, src, dst)
-                        if op == assembly::BinaryOp::Mul && matches!(dst, Operand::Stack(_)) =>
+                        if op == assembly::BinaryOp::Mul && is_mem(&dst) =>
                     {
                         f.instructions
                             .push(Instruction::Mov(src, Operand::Reg(Reg::R11)));

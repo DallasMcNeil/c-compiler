@@ -25,7 +25,7 @@ struct Args {
     /// Output program assembly
     #[arg(short = 'S')]
     assemble: bool,
-    /// Compile to object file 
+    /// Compile to object file
     #[arg(short = 'c')]
     object: bool,
     /// Source C file to compile

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Program {
-    pub fns: Vec<FnDeclaration>,
+    pub decls: Vec<Declaration>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -10,6 +10,7 @@ pub struct FnDeclaration {
     pub id: String,
     pub params: Vec<String>,
     pub body: Option<Block>,
+    pub storage: Option<StorageClass>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -43,8 +44,8 @@ pub enum Stmt {
     Label(String, Box<Stmt>),
     Goto(String),
     Switch(Box<Expr>, Box<Stmt>, String, HashMap<Option<i32>, String>),
-    CaseLabel(String, i32, Box<Stmt>), 
-    DefaultLabel(String, Box<Stmt>), 
+    CaseLabel(String, i32, Box<Stmt>),
+    DefaultLabel(String, Box<Stmt>),
     Null,
 }
 
@@ -64,6 +65,7 @@ pub enum Declaration {
 pub struct VariableDeclaration {
     pub name: String,
     pub expr: Option<Box<Expr>>,
+    pub storage: Option<StorageClass>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -74,7 +76,7 @@ pub enum Expr {
     Binary(BinaryOp, Box<Expr>, Box<Expr>),
     Assignment(AssignmentOp, Box<Expr>, Box<Expr>),
     Conditional(Box<Expr>, Box<Expr>, Box<Expr>),
-    FunctionCall(String, Vec<Box<Expr>>)
+    FunctionCall(String, Vec<Box<Expr>>),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -123,4 +125,10 @@ pub enum AssignmentOp {
     Xor,
     ShiftLeft,
     ShiftRight,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum StorageClass {
+    Static,
+    Extern,
 }

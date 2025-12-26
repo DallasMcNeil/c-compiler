@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use crate::ast;
 use crate::context::Context;
 use crate::error::{CompilerError, CompilerResult};
+use crate::semantic_analysis::types;
 use crate::tokens::{
     PREFIX_DECREMENT_PRECEDENCE, PREFIX_INCREMENT_PRECEDENCE, Token, TokenType, UNARY_PRECEDENCE,
 };
@@ -75,78 +76,120 @@ impl<'a> ParserState<'a> {
     // right function.
 
     fn parse_program(&mut self) -> ast::Program {
-        let mut fns: Vec<ast::FnDeclaration> = vec![];
+        let mut decls: Vec<ast::Declaration> = vec![];
 
         while self.peek_token(0).is_some() {
-            match self.parse_fn_declaration() {
-                Ok(f) => fns.push(f),
+            match self.parse_declaration() {
+                Ok(Some(d)) => decls.push(d),
+                Ok(None) => {
+                    self.context.report_error_message(
+                        "Only declarations allowed at file scope".to_string(),
+                    );
+                    break;
+                }
                 Err(e) => self.context.report_error(e),
             };
         }
 
-        ast::Program { fns }
+        ast::Program { decls }
     }
 
-    fn parse_declaration(&mut self) -> CompilerResult<ast::Declaration> {
-        if self.check_token(2, TokenType::LeftParen) {
-            let fn_decl = self.parse_fn_declaration()?;
-            Ok(ast::Declaration::Fn(fn_decl))
-        } else {
-            let var_decl = self.parse_var_declaration()?;
-            Ok(ast::Declaration::Var(var_decl))
-        }
-    }
+    fn parse_declaration(&mut self) -> CompilerResult<Option<ast::Declaration>> {
+        let (ty, storage) = match self.parse_type_and_storage()? {
+            Some(t) => t,
+            None => return Ok(None),
+        };
 
-    fn parse_fn_declaration(&mut self) -> CompilerResult<ast::FnDeclaration> {
-        self.expect_token(TokenType::Int)?;
         let id = self.expect_token(TokenType::Id)?;
-        self.expect_token(TokenType::LeftParen)?;
-        let mut params = vec![];
-        if self.check_token(0, TokenType::Void) {
+        if self.check_token(0, TokenType::LeftParen) {
             self.take_token();
-        } else {
-            loop {
-                self.expect_token(TokenType::Int)?;
-                let id = self.expect_token(TokenType::Id)?;
-                params.push(self.context.token_string(id).to_string());
-                if self.check_token(0, TokenType::Comma) {
-                    self.take_token(); 
-                } else {
-                    break;
+            let mut params = vec![];
+            if self.check_token(0, TokenType::Void) {
+                self.take_token();
+            } else {
+                loop {
+                    self.expect_token(TokenType::Int)?;
+                    let id = self.expect_token(TokenType::Id)?;
+                    params.push(self.context.token_string(id).to_string());
+                    if self.check_token(0, TokenType::Comma) {
+                        self.take_token();
+                    } else {
+                        break;
+                    }
                 }
             }
-        }
-        self.expect_token(TokenType::RightParen)?;
-        let mut body = None;
-        if self.check_token(0, TokenType::LeftBrace) {
-            body = Some(self.parse_block()?);
-        } else {
-            self.expect_token(TokenType::SemiColon)?;
-        }
-        Ok(ast::FnDeclaration {
-            id: self.context.token_string(id).to_string(),
-            params,
-            body,
-        })
-    }
-
-    fn parse_var_declaration(&mut self) -> CompilerResult<ast::VariableDeclaration> {
-        self.expect_token(TokenType::Int)?;
-        let id = self.expect_token(TokenType::Id)?;
-        if self.check_token(0, TokenType::Equal) {
+            self.expect_token(TokenType::RightParen)?;
+            let mut body = None;
+            if self.check_token(0, TokenType::LeftBrace) {
+                body = Some(self.parse_block()?);
+            } else {
+                self.expect_token(TokenType::SemiColon)?;
+            }
+            Ok(Some(ast::Declaration::Fn(ast::FnDeclaration {
+                id: self.context.token_string(id).to_string(),
+                params,
+                body,
+                storage,
+            })))
+        } else if self.check_token(0, TokenType::Equal) {
             self.take_token();
             let expr = self.parse_expr(0)?;
             self.expect_token(TokenType::SemiColon)?;
-            Ok(ast::VariableDeclaration {
+            Ok(Some(ast::Declaration::Var(ast::VariableDeclaration {
                 name: self.context.token_string(id).to_string(),
                 expr: Some(expr),
-            })
+                storage,
+            })))
         } else {
             self.expect_token(TokenType::SemiColon)?;
-            Ok(ast::VariableDeclaration {
+            Ok(Some(ast::Declaration::Var(ast::VariableDeclaration {
                 name: self.context.token_string(id).to_string(),
                 expr: None,
-            })
+                storage,
+            })))
+        }
+    }
+
+    fn parse_type_and_storage(
+        &mut self,
+    ) -> CompilerResult<Option<(types::Type, Option<ast::StorageClass>)>> {
+        let mut types = vec![];
+        let mut storage = vec![];
+        loop {
+            let token = self.peek_any(0)?;
+            match token.token_type {
+                TokenType::Int => types.push(token),
+                TokenType::Static => storage.push(token),
+                TokenType::Extern => storage.push(token),
+                _ => break,
+            }
+            self.take_token();
+        }
+
+        if types.is_empty() && storage.is_empty() {
+            return Ok(None);
+        }
+
+        if types.len() != 1 && types[0].token_type != TokenType::Int {
+            return Err(CompilerError::new_message(
+                "Invalid type for declaration".to_string(),
+            ));
+        }
+        let ty = types::Type::Int;
+
+        if storage.is_empty() {
+            Ok(Some((ty, None)))
+        } else if storage.len() > 1 {
+            Err(CompilerError::new_message(
+                "Cannot have more than one storage specifier".to_string(),
+            ))
+        } else {
+            let st = match storage[0].token_type {
+                TokenType::Extern => ast::StorageClass::Extern,
+                TokenType::Static => ast::StorageClass::Static,
+                _ => unreachable!(),
+            };
+            Ok(Some((ty, Some(st))))
         }
     }
 
@@ -161,13 +204,13 @@ impl<'a> ParserState<'a> {
     }
 
     fn parse_block_item(&mut self) -> CompilerResult<ast::BlockItem> {
-        let token = self.peek_any(0)?;
-        if token.token_type == TokenType::Int {
-            let declaration = self.parse_declaration()?;
-            Ok(ast::BlockItem::Declaration(declaration))
-        } else {
-            let stmt = self.parse_stmt()?;
-            Ok(ast::BlockItem::Stmt(stmt))
+        let declaration = self.parse_declaration()?;
+        match declaration {
+            None => {
+                let stmt = self.parse_stmt()?;
+                Ok(ast::BlockItem::Stmt(stmt))
+            }
+            Some(d) => Ok(ast::BlockItem::Declaration(d)),
         }
     }
 
@@ -237,16 +280,23 @@ impl<'a> ParserState<'a> {
             TokenType::For => {
                 self.take_token();
                 self.expect_token(TokenType::LeftParen)?;
-                let init = match self.peek_any(0)?.token_type {
-                    TokenType::Int => ast::ForInit::Declaration(self.parse_var_declaration()?),
-                    TokenType::SemiColon => {
-                        self.take_token();
-                        ast::ForInit::Expression(None)
-                    }
-                    _ => {
-                        let expr = self.parse_expr(0)?;
-                        self.expect_token(TokenType::SemiColon)?;
-                        ast::ForInit::Expression(Some(expr))
+                let init = if self.peek_any(0)?.token_type == TokenType::SemiColon {
+                    self.take_token();
+                    ast::ForInit::Expression(None)
+                } else {
+                    let declaration = self.parse_declaration()?;
+                    match declaration {
+                        None => {
+                            let expr = self.parse_expr(0)?;
+                            self.expect_token(TokenType::SemiColon)?;
+                            ast::ForInit::Expression(Some(expr))
+                        }
+                        Some(ast::Declaration::Fn(_)) => {
+                            return Err(CompilerError::new_message(
+                                "Cannot declare function in for loop init".to_string(),
+                            ));
+                        }
+                        Some(ast::Declaration::Var(d)) => ast::ForInit::Declaration(d),
                     }
                 };
                 let condition = if self.peek_any(0)?.token_type == TokenType::SemiColon {
@@ -284,7 +334,12 @@ impl<'a> ParserState<'a> {
                 let expr = self.parse_expr(0)?;
                 self.expect_token(TokenType::RightParen)?;
                 let body = self.parse_stmt()?;
-                Ok(ast::Stmt::Switch(expr, Box::new(body), "UNASSIGNED".to_string(), HashMap::new()))
+                Ok(ast::Stmt::Switch(
+                    expr,
+                    Box::new(body),
+                    "UNASSIGNED".to_string(),
+                    HashMap::new(),
+                ))
             }
             TokenType::Case => {
                 self.take_token();
@@ -295,13 +350,20 @@ impl<'a> ParserState<'a> {
                 })?;
                 self.expect_token(TokenType::Colon)?;
                 let body = self.parse_stmt()?;
-                Ok(ast::Stmt::CaseLabel("UNASSIGNED".to_string(), int, Box::new(body)))
+                Ok(ast::Stmt::CaseLabel(
+                    "UNASSIGNED".to_string(),
+                    int,
+                    Box::new(body),
+                ))
             }
             TokenType::Default => {
                 self.take_token();
                 self.expect_token(TokenType::Colon)?;
                 let body = self.parse_stmt()?;
-                Ok(ast::Stmt::DefaultLabel("UNASSIGNED".to_string(), Box::new(body)))
+                Ok(ast::Stmt::DefaultLabel(
+                    "UNASSIGNED".to_string(),
+                    Box::new(body),
+                ))
             }
             t if t == TokenType::Id && self.peek_any(1)?.token_type == TokenType::Colon => {
                 let id = self.take_token().unwrap();
@@ -399,7 +461,10 @@ impl<'a> ParserState<'a> {
                         v.clone()
                     } else {
                         dbg!(left);
-                        return Err(CompilerError::new_diagnostic("Expression is not a function".to_string(), paren));
+                        return Err(CompilerError::new_diagnostic(
+                            "Expression is not a function".to_string(),
+                            paren,
+                        ));
                     };
 
                     let mut args = vec![];

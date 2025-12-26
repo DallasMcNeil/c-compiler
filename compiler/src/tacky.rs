@@ -3,14 +3,24 @@ use crate::ast;
 #[derive(Debug, PartialEq, Eq)]
 pub struct Program {
     pub fns: Vec<FnDef>,
+    pub vars: Vec<StaticVariable>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct StaticVariable {
+    pub id: String,
+    pub global: bool,
+    pub init: i32,   
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct FnDef {
     pub id: String,
+    pub global: bool,
     pub params: Vec<String>,
     pub instructions: Vec<Instruction>,
 }
+
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Instruction {

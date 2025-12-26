@@ -19,6 +19,8 @@ pub enum TokenType {
     Case,
     Switch,
     Default,
+    Static,
+    Extern,
     // Symbols
     LeftParen,
     RightParen,
@@ -185,6 +187,8 @@ impl std::fmt::Display for TokenType {
             TokenType::Switch => "switch",
             TokenType::Case => "case",
             TokenType::Default => "default",
+            TokenType::Static => "static",
+            TokenType::Extern => "extern",
             TokenType::LeftParen => "(",
             TokenType::RightParen => ")",
             TokenType::LeftBrace => "{",

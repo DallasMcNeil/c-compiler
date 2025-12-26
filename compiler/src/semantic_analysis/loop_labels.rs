@@ -62,8 +62,10 @@ impl<'a> AnalysisState<'a> {
     }
 
     fn validate(&mut self, ast: &mut ast::Program) {
-        for f in ast.fns.iter_mut() {
-            if let Some(body) = f.body.as_mut() {
+        for f in ast.decls.iter_mut() {
+            if let ast::Declaration::Fn(f) = f
+                && let Some(body) = f.body.as_mut()
+            {
                 self.resolve_block(body);
             }
         }

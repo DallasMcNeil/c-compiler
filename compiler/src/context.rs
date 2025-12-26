@@ -55,7 +55,6 @@ pub struct Context {
     pub symbols: HashMap<String, crate::semantic_analysis::type_checking::SymbolEntry>,
     // Other
     pub unique_counter: AtomicUsize,
-
 }
 
 impl Context {

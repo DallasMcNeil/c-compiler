@@ -78,6 +78,12 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                     "default" => {
                         add_token(start, end - start, TokenType::Default);
                     }
+                    "extern" => {
+                        add_token(start, end - start, TokenType::Extern);
+                    }
+                    "static" => {
+                        add_token(start, end - start, TokenType::Static);
+                    }
                     _ => {
                         // Identity
                         add_token(start, end - start, TokenType::Id);

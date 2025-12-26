@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 
 use crate::ast;
@@ -39,11 +38,11 @@ impl<'a> AnalysisState<'a> {
         self.switches.pop().unwrap()
     }
 
-    fn add_switch_entry(&mut self, case:Option<i32>) -> String {
+    fn add_switch_entry(&mut self, case: Option<i32>) -> String {
         if let Some(e) = self.switches.last_mut() {
             let case_label = match case {
                 Some(i) => format!("{}.{}", e.label, i),
-                None => format!("{}.default", e.label)
+                None => format!("{}.default", e.label),
             };
             if e.cases.insert(case, case_label.clone()).is_some() {
                 self.context
@@ -58,8 +57,10 @@ impl<'a> AnalysisState<'a> {
     }
 
     fn validate(&mut self, ast: &mut ast::Program) {
-        for f in ast.fns.iter_mut() {
-            if let Some(body) = f.body.as_mut() {
+        for f in ast.decls.iter_mut() {
+            if let ast::Declaration::Fn(f) = f
+                && let Some(body) = f.body.as_mut()
+            {
                 self.resolve_block(body);
             }
         }

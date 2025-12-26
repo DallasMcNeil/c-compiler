@@ -48,51 +48,88 @@ impl<'a> AnalysisState<'a> {
 
     fn validate(&mut self, ast: &mut ast::Program) {
         self.push_scope();
-        for f in ast.fns.iter_mut() {
-            self.resolve_fn_declaration(f, false);
+        for f in ast.decls.iter_mut() {
+            match f {
+                ast::Declaration::Fn(f) => {
+                    self.resolve_fn_declaration(f, false);
+                }
+                ast::Declaration::Var(v) => {
+                    self.resolve_file_var_declaration(v);
+                }
+            }
         }
         self.pop_scope();
     }
 
     fn resolve_declaration(&mut self, declaration: &mut ast::Declaration) {
         match declaration {
-            ast::Declaration::Var(d) => self.resolve_var_declaration(d),
+            ast::Declaration::Var(d) => self.resolve_local_var_declaration(d),
             ast::Declaration::Fn(d) => self.resolve_fn_declaration(d, true),
         }
     }
 
-    fn resolve_var_declaration(&mut self, declaration: &mut ast::VariableDeclaration) {
+    fn resolve_local_var_declaration(&mut self, declaration: &mut ast::VariableDeclaration) {
         let map = self.identifier_maps.last_mut().unwrap();
+        let is_decl_extern = declaration
+            .storage
+            .is_some_and(|s| matches!(s, ast::StorageClass::Extern));
         if let Some(e) = map.get(&declaration.name)
             && e.from_current_scope
+            && !(e.has_linkage && is_decl_extern)
         {
             self.context.report_error_message(format!(
-                "Variable '{}' is already declared in scope",
+                "Variable '{}' is already declared in scope, or conflicts with previous declaration",
                 &declaration.name
             ));
             return;
         }
 
-        let temporary = self.make_temporary(&declaration.name);
+        if is_decl_extern {
+            let map = self.identifier_maps.last_mut().unwrap();
+            map.insert(
+                declaration.name.clone(),
+                VariableMapEntry {
+                    new_name: declaration.name.clone(), 
+                    from_current_scope: true,
+                    has_linkage: true,
+                },
+            );
+        } else {
+            let temporary = self.make_temporary(&declaration.name);
+            let map = self.identifier_maps.last_mut().unwrap();
+            map.insert(
+                declaration.name.clone(),
+                VariableMapEntry {
+                    new_name: temporary.clone(),
+                    from_current_scope: true,
+                    has_linkage: false,
+                },
+            );
+            declaration.name = temporary;
+            if let Some(e) = declaration.expr.as_mut() {
+                self.resolve_expr(e);
+            }
+        }
+        
+    }
+
+    fn resolve_file_var_declaration(&mut self, declaration: &mut ast::VariableDeclaration) {
         let map = self.identifier_maps.last_mut().unwrap();
         map.insert(
             declaration.name.clone(),
             VariableMapEntry {
-                new_name: temporary.clone(),
+                new_name: declaration.name.clone(),
                 from_current_scope: true,
-                has_linkage: false,
+                has_linkage: true,
             },
         );
-        if let Some(e) = declaration.expr.as_mut() {
-            self.resolve_expr(e);
-        }
-        declaration.name = temporary;
     }
 
     fn resolve_fn_declaration(&mut self, declaration: &mut ast::FnDeclaration, is_local: bool) {
         let map = self.identifier_maps.last_mut().unwrap();
         if let Some(e) = map.get(&declaration.id)
-            && e.from_current_scope && !e.has_linkage
+            && e.from_current_scope
+            && !e.has_linkage
         {
             self.context.report_error_message(format!(
                 "Function '{}' already declared in scope",
@@ -106,6 +143,12 @@ impl<'a> AnalysisState<'a> {
                 &declaration.id
             ));
         }
+        if is_local && declaration.storage.is_some_and(|s| matches!(s, ast::StorageClass::Static)){
+            self.context.report_error_message(format!(
+                "Function '{}' cannot be static",
+                &declaration.id
+            ));
+        }
 
         map.insert(
             declaration.id.clone(),
@@ -115,7 +158,7 @@ impl<'a> AnalysisState<'a> {
                 has_linkage: true,
             },
         );
-        
+
         self.push_scope();
         for p in declaration.params.iter_mut() {
             self.resolve_param(p);
@@ -124,7 +167,6 @@ impl<'a> AnalysisState<'a> {
             self.resolve_block(body);
         }
         self.pop_scope();
-
     }
 
     fn resolve_param(&mut self, param: &mut String) {
@@ -132,10 +174,8 @@ impl<'a> AnalysisState<'a> {
         if let Some(e) = map.get(param)
             && e.from_current_scope
         {
-            self.context.report_error_message(format!(
-                "Variable '{}' is already declared in scope",
-                param
-            ));
+            self.context
+                .report_error_message(format!("Variable '{}' is already declared in scope", param));
             return;
         }
 
@@ -200,7 +240,7 @@ impl<'a> AnalysisState<'a> {
                 self.push_scope();
                 match init {
                     ast::ForInit::Declaration(d) => {
-                        self.resolve_var_declaration(d);
+                        self.resolve_local_var_declaration(d);
                     }
                     ast::ForInit::Expression(e) => {
                         if let Some(e) = e {
@@ -233,7 +273,6 @@ impl<'a> AnalysisState<'a> {
             }
         }
     }
-
 
     fn resolve_expr(&mut self, expr: &mut ast::Expr) {
         match expr {
@@ -279,20 +318,18 @@ impl<'a> AnalysisState<'a> {
                 self.resolve_expr(t);
                 self.resolve_expr(e);
             }
-            ast::Expr::FunctionCall(f, args) => {
-                match self.identifier_maps.last().unwrap().get(f) {
-                    None => {
-                        self.context
-                            .report_error_message(format!("Function '{}' is not defined yet", &f));
-                    }
-                    Some(v) => {
-                        *f = v.new_name.clone();
-                        for a in args.iter_mut() {
-                            self.resolve_expr(a);
-                        }
+            ast::Expr::FunctionCall(f, args) => match self.identifier_maps.last().unwrap().get(f) {
+                None => {
+                    self.context
+                        .report_error_message(format!("Function '{}' is not defined yet", &f));
+                }
+                Some(v) => {
+                    *f = v.new_name.clone();
+                    for a in args.iter_mut() {
+                        self.resolve_expr(a);
                     }
                 }
-            }
+            },
             ast::Expr::Constant(_) => {}
         }
     }

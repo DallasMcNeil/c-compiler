@@ -1,9 +1,12 @@
-use crate::tacky;
+use core::prelude::v1;
+
 use crate::context::Context;
+use crate::tacky;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Program {
     pub fns: Vec<FnDef>,
+    pub vars: Vec<StackVar>,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -11,6 +14,14 @@ pub struct FnDef {
     pub name: String,
     pub instructions: Vec<Instruction>,
     pub stack_size: i32,
+    pub global: bool,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct StackVar {
+    pub name: String,
+    pub global: bool,
+    pub init: i32,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -117,6 +128,7 @@ pub enum Operand {
     Reg(Reg),
     Pseudo(String),
     Stack(i32),
+    Data(String),
 }
 
 impl Operand {
@@ -126,6 +138,8 @@ impl Operand {
             Self::Reg(r) => r.emit_4byte(),
             Self::Stack(o) => format!("{o}(%rbp)"),
             Self::Pseudo(_) => panic!("Pseudo register cannot be emitted"),
+            Self::Data(d) => format!("{d}(%rip)"),
+
         }
     }
 
@@ -135,6 +149,7 @@ impl Operand {
             Self::Reg(r) => r.emit_8byte(),
             Self::Stack(o) => format!("{o}(%rbp)"),
             Self::Pseudo(_) => panic!("Pseudo register cannot be emitted"),
+            Self::Data(d) => format!("{d}(%rip)"),
         }
     }
 
@@ -144,6 +159,7 @@ impl Operand {
             Self::Reg(r) => r.emit_1byte(),
             Self::Stack(o) => format!("{o}(%rbp)"),
             Self::Pseudo(_) => panic!("Pseudo register cannot be emitted"),
+            Self::Data(d) => format!("{d}(%rip)"),
         }
     }
 }
@@ -219,10 +235,28 @@ impl Program {
         // TODO: Just a guess, one page
         let mut output = String::with_capacity(4096);
 
-        output += "    .text\n";
+        for v in &self.vars {
+            if v.global {
+                output += &format!("    .globl {}\n", &v.name);
+            }
+            if v.init != 0 {
+                output += "    .data\n";
+                output += "    .align 4\n";
+                output += &format!("{}:\n", &v.name);
+                output += &format!("    .long {}\n", v.init);
+            } else {
+                output += "    .bss\n";
+                output += "    .align 4\n";
+                output += &format!("{}:\n", &v.name);
+                output += "    .zero 4\n";
+            }
+        }
 
         for f in &self.fns {
-            output += &format!("    .globl {}\n", &f.name);
+            output += "    .text\n";
+            if f.global {
+                output += &format!("    .globl {}\n", &f.name);
+            }
             output += &format!("{}:\n", &f.name);
             output += "    pushq %rbp\n";
             output += "    movq %rsp, %rbp\n";

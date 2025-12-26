@@ -83,6 +83,7 @@ fn main() -> ExitCode {
     }
     if args.validate {
         dbg!(ast);
+        dbg!(context.symbols);
         return ExitCode::SUCCESS;
     }
 

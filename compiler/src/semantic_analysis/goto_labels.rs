@@ -63,16 +63,18 @@ impl<'a> AnalysisState<'a> {
     }
 
     fn validate(&mut self, ast: &mut ast::Program) {
-        for f in ast.fns.iter_mut() {
-            self.id_to_label.clear();
-            if let Some(body) = f.body.as_mut() {
-                self.resolve_block(body);
-            }
-            // Check for any GOTO that doesn't have a label
-            for l in self.id_to_label.iter() {
-                if !l.1.label_defined {
-                    self.context
-                        .report_error_message(format!("Label '{}' is not defined", l.1.name));
+        for f in ast.decls.iter_mut() {
+            if let ast::Declaration::Fn(f) = f {
+                self.id_to_label.clear();
+                if let Some(body) = f.body.as_mut() {
+                    self.resolve_block(body);
+                }
+                // Check for any GOTO that doesn't have a label
+                for l in self.id_to_label.iter() {
+                    if !l.1.label_defined {
+                        self.context
+                            .report_error_message(format!("Label '{}' is not defined", l.1.name));
+                    }
                 }
             }
         }

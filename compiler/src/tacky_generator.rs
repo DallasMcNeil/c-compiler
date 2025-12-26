@@ -1,3 +1,4 @@
+use crate::semantic_analysis::type_checking;
 use crate::tacky;
 use crate::{ast, context::Context};
 
@@ -32,20 +33,58 @@ impl<'a> TackyGeneratorState<'a> {
     }
 
     fn generate_program(&mut self, ast: &ast::Program) -> tacky::Program {
-        let fns = ast.fns.iter().map(|f| self.generate_fn_declaration(f)).flatten().collect();
-        tacky::Program { fns }
+        let fns = ast
+            .decls
+            .iter()
+            .flat_map(|f| match f {
+                ast::Declaration::Fn(f) => self.generate_fn_declaration(f),
+                ast::Declaration::Var(_) => None
+            })
+            .collect();
+        let vars = self.context.symbols.iter().flat_map(|v| {
+            if let type_checking::SymbolAttr::VarStatic { initial_value, global } = &v.1.attr {
+                match initial_value {
+                    type_checking::InitialValue::Init(i) => {
+                        Some(tacky::StaticVariable {
+                            id: v.0.clone(),
+                            global: *global,
+                            init: *i
+                        })
+                    }
+                    type_checking::InitialValue::Tentative => {
+                        Some(tacky::StaticVariable {
+                            id: v.0.clone(),
+                            global: *global,
+                            init: 0
+                        })
+                    }
+                    type_checking::InitialValue::None => {
+                        None
+                    }
+                }
+            } else {
+                None
+            }
+        }).collect();
+        tacky::Program { fns, vars }
     }
 
     fn generate_fn_declaration(&mut self, ast: &ast::FnDeclaration) -> Option<tacky::FnDef> {
         if let Some(body) = ast.body.as_ref() {
-            self.generate_block(&body);
+            self.generate_block(body);
             self.emit_instruction(tacky::Instruction::Return(tacky::Value::Constant(0)));
             let mut instructions = vec![];
             std::mem::swap(&mut self.current_instructions, &mut instructions);
+            let global = if let type_checking::SymbolAttr::Fn { defined:_, global } = self.context.symbols.get(&ast.id).unwrap().attr {
+                global
+            } else {
+                unreachable!()
+            };
             Some(tacky::FnDef {
                 id: ast.id.clone(),
-                params:ast.params.clone(),
+                params: ast.params.clone(),
                 instructions,
+                global,
             })
         } else {
             None
@@ -72,12 +111,14 @@ impl<'a> TackyGeneratorState<'a> {
     }
 
     fn generate_var_declaration(&mut self, ast: &ast::VariableDeclaration) {
-        if let Some(e) = ast.expr.as_ref() {
-            let right = self.generate_expr(e);
-            self.emit_instruction(tacky::Instruction::Copy(
-                right,
-                tacky::Value::Var(ast.name.clone()),
-            ));
+        if ast.storage.is_none() {
+            if let Some(e) = ast.expr.as_ref() {
+                let right = self.generate_expr(e);
+                self.emit_instruction(tacky::Instruction::Copy(
+                    right,
+                    tacky::Value::Var(ast.name.clone()),
+                ));
+            }
         }
     }
 
@@ -194,10 +235,10 @@ impl<'a> TackyGeneratorState<'a> {
                     if let Some(v) = c.0 {
                         let dst = self.make_temporary();
                         self.emit_instruction(tacky::Instruction::Binary(
-                            tacky::BinaryOp::Equal, 
-                            dst.clone(), 
-                            result.clone(), 
-                            tacky::Value::Constant(*v)
+                            tacky::BinaryOp::Equal,
+                            dst.clone(),
+                            result.clone(),
+                            tacky::Value::Constant(*v),
                         ));
                         self.emit_instruction(tacky::Instruction::JumpIfNotZero(dst, c.1.clone()));
                     }
@@ -389,9 +430,13 @@ impl<'a> TackyGeneratorState<'a> {
                     args_tacky.push(self.generate_expr(a));
                 }
                 let result = self.make_temporary();
-                self.emit_instruction(tacky::Instruction::FnCall(name.clone(), args_tacky, result.clone()));
+                self.emit_instruction(tacky::Instruction::FnCall(
+                    name.clone(),
+                    args_tacky,
+                    result.clone(),
+                ));
                 result
-            } 
+            }
         }
     }
 }
