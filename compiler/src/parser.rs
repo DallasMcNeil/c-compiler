@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crate::ast;
 use crate::context::Context;
 use crate::error::{CompilerError, CompilerResult};
-use crate::semantic_analysis::types;
+use crate::types;
 use crate::tokens::{
     PREFIX_DECREMENT_PRECEDENCE, PREFIX_INCREMENT_PRECEDENCE, Token, TokenType, UNARY_PRECEDENCE,
 };
@@ -95,7 +95,7 @@ impl<'a> ParserState<'a> {
     }
 
     fn parse_declaration(&mut self) -> CompilerResult<Option<ast::Declaration>> {
-        let (ty, storage) = match self.parse_type_and_storage()? {
+        let (ty, storage) = match self.parse_type_and_storage(true)? {
             Some(t) => t,
             None => return Ok(None),
         };
@@ -104,13 +104,20 @@ impl<'a> ParserState<'a> {
         if self.check_token(0, TokenType::LeftParen) {
             self.take_token();
             let mut params = vec![];
+            let mut param_types = vec![];
             if self.check_token(0, TokenType::Void) {
                 self.take_token();
             } else {
                 loop {
-                    self.expect_token(TokenType::Int)?;
+                    let ty = self.parse_type_and_storage(false)?;
+                    if ty.is_none() {
+                        return Err(CompilerError::new_message(
+                            "Expected type for parameter".to_string(),
+                        ));
+                    }
                     let id = self.expect_token(TokenType::Id)?;
                     params.push(self.context.token_string(id).to_string());
+                    param_types.push(ty.unwrap().0);
                     if self.check_token(0, TokenType::Comma) {
                         self.take_token();
                     } else {
@@ -125,11 +132,16 @@ impl<'a> ParserState<'a> {
             } else {
                 self.expect_token(TokenType::SemiColon)?;
             }
+            let fn_type = types::FnType {
+                params: param_types,
+                ret: ty
+            };
             Ok(Some(ast::Declaration::Fn(ast::FnDeclaration {
                 id: self.context.token_string(id).to_string(),
                 params,
                 body,
                 storage,
+                ty: fn_type,
             })))
         } else if self.check_token(0, TokenType::Equal) {
             self.take_token();
@@ -139,6 +151,7 @@ impl<'a> ParserState<'a> {
                 name: self.context.token_string(id).to_string(),
                 expr: Some(expr),
                 storage,
+                ty
             })))
         } else {
             self.expect_token(TokenType::SemiColon)?;
@@ -146,36 +159,42 @@ impl<'a> ParserState<'a> {
                 name: self.context.token_string(id).to_string(),
                 expr: None,
                 storage,
+                ty,
             })))
         }
     }
 
     fn parse_type_and_storage(
         &mut self,
+        storage_allowed: bool,
     ) -> CompilerResult<Option<(types::Type, Option<ast::StorageClass>)>> {
         let mut types = vec![];
         let mut storage = vec![];
         loop {
             let token = self.peek_any(0)?;
             match token.token_type {
-                TokenType::Int => types.push(token),
-                TokenType::Static => storage.push(token),
-                TokenType::Extern => storage.push(token),
-                _ => break,
+                TokenType::Static => {
+                    self.take_token();
+                    storage.push(token)
+                },
+                TokenType::Extern => {
+                    self.take_token();
+                    storage.push(token)
+                },
+                TokenType::Int | TokenType::Long => {
+                    self.take_token();
+                    types.push(token.token_type)
+                }
+                _ => {
+                    break;
+                },
             }
-            self.take_token();
         }
 
         if types.is_empty() && storage.is_empty() {
             return Ok(None);
         }
-
-        if types.len() != 1 && types[0].token_type != TokenType::Int {
-            return Err(CompilerError::new_message(
-                "Invalid type for declaration".to_string(),
-            ));
-        }
-        let ty = types::Type::Int;
+        let ty = self.parse_type(&types)?;
 
         if storage.is_empty() {
             Ok(Some((ty, None)))
@@ -184,12 +203,25 @@ impl<'a> ParserState<'a> {
                 "Cannot have more than one storage specifier".to_string(),
             ))
         } else {
+            if !storage_allowed {
+                return Err(CompilerError::new_message("Storage specifier not allowed".to_string()))
+            }
             let st = match storage[0].token_type {
                 TokenType::Extern => ast::StorageClass::Extern,
                 TokenType::Static => ast::StorageClass::Static,
                 _ => unreachable!(),
             };
             Ok(Some((ty, Some(st))))
+        }
+    }
+
+    fn parse_type(&mut self, tokens: &[TokenType]) -> CompilerResult<types::Type> {
+        match tokens {
+            [TokenType::Int] => Ok(types::Type::Int),
+            [TokenType::Long, TokenType::Int] |
+            [TokenType::Int, TokenType::Long] |
+            [TokenType::Long] => Ok(types::Type::Long),
+            _ => Err(CompilerError::new_message(format!("Invalid type specifier with {:?}", tokens))),
         }
     }
 
@@ -343,16 +375,12 @@ impl<'a> ParserState<'a> {
             }
             TokenType::Case => {
                 self.take_token();
-                let constant = self.expect_token(TokenType::IntConstant)?;
-                let int_str = self.context.token_string(constant);
-                let int = int_str.parse().map_err(|e| {
-                    CompilerError::new_diagnostic(format!("Invalid int, {}", e), token)
-                })?;
+                let expr = self.parse_expr(0)?;
                 self.expect_token(TokenType::Colon)?;
                 let body = self.parse_stmt()?;
                 Ok(ast::Stmt::CaseLabel(
                     "UNASSIGNED".to_string(),
-                    int,
+                    expr,
                     Box::new(body),
                 ))
             }
@@ -382,7 +410,7 @@ impl<'a> ParserState<'a> {
         }
     }
 
-    fn parse_expr(&mut self, min_prec: u32) -> CompilerResult<Box<ast::Expr>> {
+    fn parse_expr(&mut self, min_prec: u32) -> CompilerResult<ast::Expr> {
         let mut left = self.parse_factor()?;
 
         let mut token = self.peek_token(0).ok_or_else(|| {
@@ -416,17 +444,17 @@ impl<'a> ParserState<'a> {
                     self.take_token();
                     let right = self.parse_expr(token.token_type.precedence() + 1)?; // Left associative
                     let op = t.ast_binary_op().expect("Token is not a binary op");
-                    left = Box::new(ast::Expr::Binary(op, left, right));
+                    left = ast::Expr::new(ast::ExprNode::Binary(op, Box::new(left), Box::new(right)));
                 }
                 TokenType::TwoPlus => {
                     // Postfix always has highest binding power, just alters current left
                     self.take_token();
-                    left = Box::new(ast::Expr::Unary(ast::UnaryOp::IncrementPost, left));
+                    left = ast::Expr::new(ast::ExprNode::Unary(ast::UnaryOp::IncrementPost, Box::new(left)));
                 }
                 TokenType::TwoHyphen => {
                     // Postfix always has highest binding power, just alters current left
                     self.take_token();
-                    left = Box::new(ast::Expr::Unary(ast::UnaryOp::DecrementPost, left));
+                    left = ast::Expr::new(ast::ExprNode::Unary(ast::UnaryOp::DecrementPost, Box::new(left)));
                 }
                 t if matches!(
                     t,
@@ -446,21 +474,20 @@ impl<'a> ParserState<'a> {
                     self.take_token();
                     let right = self.parse_expr(token.token_type.precedence())?; // Right associative
                     let op = t.ast_assignment_op().expect("Token is not a assignment op");
-                    left = Box::new(ast::Expr::Assignment(op, left, right));
+                    left = ast::Expr::new(ast::ExprNode::Assignment(op, Box::new(left), Box::new(right)));
                 }
                 TokenType::QuestionMark => {
                     self.take_token();
                     let then = self.parse_expr(0)?; // Parse until :
                     self.expect_token(TokenType::Colon)?;
                     let else_expr = self.parse_expr(token.token_type.precedence())?;
-                    left = Box::new(ast::Expr::Conditional(left, then, else_expr))
+                    left = ast::Expr::new(ast::ExprNode::Conditional(Box::new(left), Box::new(then), Box::new(else_expr)))
                 }
                 TokenType::LeftParen => {
                     let paren = self.take_token().unwrap();
-                    let id = if let ast::Expr::Var(v) = left.as_ref() {
+                    let id = if let ast::ExprNode::Var(v) = left.expr {
                         v.clone()
                     } else {
-                        dbg!(left);
                         return Err(CompilerError::new_diagnostic(
                             "Expression is not a function".to_string(),
                             paren,
@@ -479,7 +506,7 @@ impl<'a> ParserState<'a> {
                         let expr = self.parse_expr(0)?;
                         args.push(expr);
                     }
-                    left = Box::new(ast::Expr::FunctionCall(id, args))
+                    left = ast::Expr::new(ast::ExprNode::FunctionCall(id, args))
                 }
                 _ => break,
             }
@@ -492,7 +519,7 @@ impl<'a> ParserState<'a> {
         Ok(left)
     }
 
-    fn parse_factor(&mut self) -> CompilerResult<Box<ast::Expr>> {
+    fn parse_factor(&mut self) -> CompilerResult<ast::Expr> {
         let token = self.take_token().ok_or_else(|| {
             CompilerError::new_message("Expected expression but found EOF".to_string())
         })?;
@@ -501,36 +528,67 @@ impl<'a> ParserState<'a> {
             t if matches!(t, TokenType::Tilde | TokenType::Hyphen | TokenType::Bang) => {
                 let expr = self.parse_expr(UNARY_PRECEDENCE)?;
                 let op = t.ast_unary_op().expect("Token is not a unary op");
-                Ok(Box::new(ast::Expr::Unary(op, expr)))
+                Ok(ast::Expr::new(ast::ExprNode::Unary(op, Box::new(expr))))
             }
             TokenType::TwoPlus => {
                 let expr = self.parse_expr(PREFIX_INCREMENT_PRECEDENCE)?;
-                Ok(Box::new(ast::Expr::Unary(ast::UnaryOp::IncrementPre, expr)))
+                Ok(ast::Expr::new(ast::ExprNode::Unary(ast::UnaryOp::IncrementPre, Box::new(expr))))
             }
             TokenType::TwoHyphen => {
                 let expr = self.parse_expr(PREFIX_DECREMENT_PRECEDENCE)?;
-                Ok(Box::new(ast::Expr::Unary(ast::UnaryOp::DecrementPre, expr)))
+                Ok(ast::Expr::new(ast::ExprNode::Unary(ast::UnaryOp::DecrementPre, Box::new(expr))))
             }
             TokenType::LeftParen => {
-                let expr = self.parse_expr(0)?;
-                self.expect_token(TokenType::RightParen)?;
-                Ok(expr)
+                let ty = self.parse_type_and_storage(false)?;
+                if let Some(ty) = ty {
+                    self.expect_token(TokenType::RightParen)?;
+                    let right = self.parse_factor()?;
+                    Ok(ast::Expr::new(ast::ExprNode::Cast(ty.0, Box::new(right))))
+                } else {
+                    let expr = self.parse_expr(0)?;
+                    self.expect_token(TokenType::RightParen)?;
+                    Ok(expr)
+                }
             }
             TokenType::Id => {
                 let id = self.context.token_string(token).to_string();
-                Ok(Box::new(ast::Expr::Var(id)))
+                Ok(ast::Expr::new(ast::ExprNode::Var(id)))
             }
             TokenType::IntConstant => {
-                let int_str = self.context.token_string(token);
-                let int = int_str.parse().map_err(|e| {
-                    CompilerError::new_diagnostic(format!("Invalid int, {}", e), token)
-                })?;
-                Ok(Box::new(ast::Expr::Constant(int)))
+                let val = self.parse_constant(token)?; 
+                Ok(ast::Expr::new(ast::ExprNode::Constant(val)))
+            }
+            TokenType::LongConstant => {
+                let val = self.parse_constant(token)?; 
+                Ok(ast::Expr::new(ast::ExprNode::Constant(val)))
             }
             _ => Err(CompilerError::new_diagnostic(
                 "Unexpected token, does not form a valid expression".to_string(),
                 token,
             )),
+        }
+    }
+
+    fn parse_constant(&mut self, token: Token) -> CompilerResult<ast::Const> {
+        let int_str = match token.token_type {
+            TokenType::IntConstant => {
+                self.context.token_string(token)
+            }
+            TokenType::LongConstant => {
+                let int_str = self.context.token_string(token);
+                &int_str[0..(int_str.len()-1)]
+            }
+            _ => unreachable!()
+        };
+        
+        let int:i64 = int_str.parse().map_err(|e| {
+            CompilerError::new_diagnostic(format!("Invalid int, {}", e), token)
+        })?;
+
+        if int <= i32::MAX as i64 && token.token_type == TokenType::IntConstant {
+            Ok(ast::Const::Int(int as i32))
+        } else {
+            Ok(ast::Const::Long(int))
         }
     }
 }

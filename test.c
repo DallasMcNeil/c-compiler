@@ -1,16 +1,22 @@
-int main(void) {
-    int x = 10;
-    int y = 0;
-    int z = 0;
-    do {
-        z = z + 1;
-        if (x <= 0)
-            continue;
-        x = x - 1;
-        if (y >= 10)
-            continue;
-        y = y + 1;
-    } while (z != 50);
-    return z == 50 && x == 0 && y == 10;
+/* When a long is used in the controlling condition of a switch statement,
+ * the constant in each case statement should be converted to a long
+ */
+
+int switch_on_long(long l) {
+    switch (l) {
+        case 0: return 0;
+        case 100: return 1;
+        case 8589934592l: // 2^33
+            return 2;
+        default:
+            return -1;
+    }
 }
 
+int main(void) {
+    if (switch_on_long(8589934592) != 2)
+        return 1;
+    if (switch_on_long(100) != 1)
+        return 2;
+    return 0; // success
+}

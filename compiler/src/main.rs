@@ -9,6 +9,8 @@ mod semantic_analysis;
 mod tacky;
 mod tacky_generator;
 mod tokens;
+mod types;
+mod symbols;
 
 use clap::Parser;
 use std::path::PathBuf;
@@ -69,14 +71,14 @@ fn main() -> ExitCode {
     }
 
     // Semantic analysis and AST modifications
-    // Loop and other label resolution
-    let ast = semantic_analysis::goto_labels::validate(&context, ast);
-    let ast = semantic_analysis::switch_labels::validate(&context, ast);
-    let ast = semantic_analysis::loop_labels::validate(&context, ast);
     // Identifiers
     let ast = semantic_analysis::identifier_resolution::validate(&context, ast);
     // Type checking
     let ast = semantic_analysis::type_checking::validate(&mut context, ast);
+    // Loop and other label resolution
+    let ast = semantic_analysis::goto_labels::validate(&context, ast);
+    let ast = semantic_analysis::switch_labels::validate(&context, ast);
+    let ast = semantic_analysis::loop_labels::validate(&context, ast);
     if !context.check_status() {
         println!("Failed to validate program");
         return ExitCode::FAILURE;
@@ -87,23 +89,25 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let tacky = tacky_generator::generate(&context, &ast);
+    let tacky = tacky_generator::generate(&mut context, &ast);
     if !context.check_status() {
         println!("Failed to generate TACKY");
         return ExitCode::FAILURE;
     }
     if args.tacky {
         dbg!(tacky);
+        dbg!(context.symbols);
         return ExitCode::SUCCESS;
     }
 
-    let assembly = assembly_generator::generate(&context, tacky);
+    let assembly = assembly_generator::generate(&mut context, tacky);
     if !context.check_status() {
         println!("Failed to generate assembly");
         return ExitCode::FAILURE;
     }
     if args.codegen {
         dbg!(assembly);
+        dbg!(context.assembly_symbols);
         return ExitCode::SUCCESS;
     }
 

@@ -1,16 +1,10 @@
 use std::collections::HashMap;
 
+use crate::types::{FnType, Type};
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Program {
     pub decls: Vec<Declaration>,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct FnDeclaration {
-    pub id: String,
-    pub params: Vec<String>,
-    pub body: Option<Block>,
-    pub storage: Option<StorageClass>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -27,24 +21,24 @@ pub enum BlockItem {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Stmt {
     Compound(Block),
-    Return(Box<Expr>),
-    Expr(Box<Expr>),
-    If(Box<Expr>, Box<Stmt>, Option<Box<Stmt>>),
+    Return(Expr),
+    Expr(Expr),
+    If(Expr, Box<Stmt>, Option<Box<Stmt>>),
     Break(String),
     Continue(String),
-    While(Box<Expr>, Box<Stmt>, String),
-    DoWhile(Box<Stmt>, Box<Expr>, String),
+    While(Expr, Box<Stmt>, String),
+    DoWhile(Box<Stmt>, Expr, String),
     For(
         ForInit,
-        Option<Box<Expr>>,
-        Option<Box<Expr>>,
+        Option<Expr>,
+        Option<Expr>,
         Box<Stmt>,
         String,
     ),
     Label(String, Box<Stmt>),
     Goto(String),
-    Switch(Box<Expr>, Box<Stmt>, String, HashMap<Option<i32>, String>),
-    CaseLabel(String, i32, Box<Stmt>),
+    Switch(Expr, Box<Stmt>, String, HashMap<Option<Const>, String>),
+    CaseLabel(String, Expr, Box<Stmt>),
     DefaultLabel(String, Box<Stmt>),
     Null,
 }
@@ -52,7 +46,7 @@ pub enum Stmt {
 #[derive(Debug, PartialEq, Eq)]
 pub enum ForInit {
     Declaration(VariableDeclaration),
-    Expression(Option<Box<Expr>>),
+    Expression(Option<Expr>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -62,21 +56,54 @@ pub enum Declaration {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct FnDeclaration {
+    pub id: String,
+    pub params: Vec<String>,
+    pub body: Option<Block>,
+    pub storage: Option<StorageClass>,
+    pub ty: FnType,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub struct VariableDeclaration {
     pub name: String,
-    pub expr: Option<Box<Expr>>,
+    pub expr: Option<Expr>,
+    pub ty: Type,
     pub storage: Option<StorageClass>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum Expr {
-    Constant(i32),
+pub struct Expr {
+    pub expr: ExprNode,
+    pub ty: Option<Type>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ExprNode {
+    Constant(Const),
     Var(String),
     Unary(UnaryOp, Box<Expr>),
     Binary(BinaryOp, Box<Expr>, Box<Expr>),
     Assignment(AssignmentOp, Box<Expr>, Box<Expr>),
     Conditional(Box<Expr>, Box<Expr>, Box<Expr>),
-    FunctionCall(String, Vec<Box<Expr>>),
+    FunctionCall(String, Vec<Expr>),
+    Cast(Type, Box<Expr>),
+}
+
+impl Expr {
+    pub fn new_ty(node:ExprNode, ty: Type) -> Expr {
+        Expr { expr: node, ty: Some(ty) }
+    }
+
+    pub fn new(node:ExprNode) -> Expr {
+        Expr { expr: node, ty: None }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
+pub enum Const {
+    Int(i32),
+    Long(i64),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -125,6 +152,24 @@ pub enum AssignmentOp {
     Xor,
     ShiftLeft,
     ShiftRight,
+}
+
+impl From<AssignmentOp> for BinaryOp {
+    fn from(value: AssignmentOp) -> Self {
+        match value {
+            AssignmentOp::Copy => panic!(),
+            AssignmentOp::Add => BinaryOp::Add,
+            AssignmentOp::Subtract => BinaryOp::Subtract,
+            AssignmentOp::Multiply => BinaryOp::Multiply,
+            AssignmentOp::Divide => BinaryOp::Divide,
+            AssignmentOp::Remainder => BinaryOp::Remainder,
+            AssignmentOp::BitAnd => BinaryOp::BitAnd,
+            AssignmentOp::BitOr => BinaryOp::BitOr,
+            AssignmentOp::Xor => BinaryOp::Xor,
+            AssignmentOp::ShiftLeft => BinaryOp::ShiftLeft,
+            AssignmentOp::ShiftRight => BinaryOp::ShiftRight,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]

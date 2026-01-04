@@ -275,9 +275,9 @@ impl<'a> AnalysisState<'a> {
     }
 
     fn resolve_expr(&mut self, expr: &mut ast::Expr) {
-        match expr {
-            ast::Expr::Assignment(_, left, right) => {
-                if !matches!(left.as_ref(), ast::Expr::Var(_)) {
+        match &mut expr.expr {
+            ast::ExprNode::Assignment(_, left, right) => {
+                if !matches!(left.as_ref().expr, ast::ExprNode::Var(_)) {
                     // TODO: Would greatly benefit for span for each expression here
                     self.context
                         .report_error_message("Cannot assign to expression".to_string());
@@ -285,26 +285,26 @@ impl<'a> AnalysisState<'a> {
                 self.resolve_expr(left);
                 self.resolve_expr(right);
             }
-            ast::Expr::Binary(_, left, right) => {
+            ast::ExprNode::Binary(_, left, right) => {
                 self.resolve_expr(left);
                 self.resolve_expr(right);
             }
-            ast::Expr::Unary(op, src) => {
+            ast::ExprNode::Unary(op, src) => {
                 if matches!(
                     op,
                     ast::UnaryOp::IncrementPre
                         | ast::UnaryOp::IncrementPost
                         | ast::UnaryOp::DecrementPre
                         | ast::UnaryOp::DecrementPost
-                ) && !matches!(src.as_ref(), ast::Expr::Var(_))
+                ) && !matches!(src.as_ref().expr, ast::ExprNode::Var(_))
                 {
                     // TODO: Would greatly benefit for span for each expression here
                     self.context
-                        .report_error_message("Cannot assign to expression".to_string());
+                        .report_error_message("Cannot increment or decrement an expression".to_string());
                 }
                 self.resolve_expr(src);
             }
-            ast::Expr::Var(var) => match self.identifier_maps.last().unwrap().get(var) {
+            ast::ExprNode::Var(var) => match self.identifier_maps.last().unwrap().get(var) {
                 None => {
                     self.context
                         .report_error_message(format!("Variable '{}' is not defined yet", &var));
@@ -313,12 +313,12 @@ impl<'a> AnalysisState<'a> {
                     *var = v.new_name.clone();
                 }
             },
-            ast::Expr::Conditional(c, t, e) => {
+            ast::ExprNode::Conditional(c, t, e) => {
                 self.resolve_expr(c);
                 self.resolve_expr(t);
                 self.resolve_expr(e);
             }
-            ast::Expr::FunctionCall(f, args) => match self.identifier_maps.last().unwrap().get(f) {
+            ast::ExprNode::FunctionCall(f, args) => match self.identifier_maps.last().unwrap().get(f) {
                 None => {
                     self.context
                         .report_error_message(format!("Function '{}' is not defined yet", &f));
@@ -330,7 +330,10 @@ impl<'a> AnalysisState<'a> {
                     }
                 }
             },
-            ast::Expr::Constant(_) => {}
+            ast::ExprNode::Constant(_) => {}
+            ast::ExprNode::Cast(_, e) => {
+                self.resolve_expr(e);
+            }
         }
     }
 

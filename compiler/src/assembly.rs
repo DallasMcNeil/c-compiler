@@ -1,7 +1,8 @@
 use core::prelude::v1;
 
 use crate::context::Context;
-use crate::tacky;
+use crate::symbols::StaticInit;
+use crate::{ast, tacky};
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Program {
@@ -21,16 +22,39 @@ pub struct FnDef {
 pub struct StackVar {
     pub name: String,
     pub global: bool,
-    pub init: i32,
+    pub init: StaticInit,
+    pub alignment: i32,
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum AssemblyType {
+    Longword,
+    Quadword,
+}
+
+impl AssemblyType {
+    pub fn size(&self) -> i32 {
+        match self {
+            AssemblyType::Longword => 4,
+            AssemblyType::Quadword => 8,
+        }
+    }
+
+    pub fn postfix(&self) -> &str {
+        match self {
+            AssemblyType::Longword => "l",
+            AssemblyType::Quadword => "q",
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum UnaryOp {
     Neg,
     Not,
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum BinaryOp {
     Add,
     Sub,
@@ -42,7 +66,7 @@ pub enum BinaryOp {
     Sar,
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum ConditionCode {
     E,
     NE,
@@ -67,15 +91,14 @@ impl ConditionCode {
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Instruction {
-    AllocateStack(i32),
-    DeallocateStack(i32),
-    Mov(Operand, Operand),
-    Unary(UnaryOp, Operand),
-    Binary(BinaryOp, Operand, Operand),
-    Idiv(Operand),
-    Cdq,
+    Mov(AssemblyType, Operand, Operand),
+    Movsx(Operand, Operand),
+    Unary(UnaryOp, AssemblyType, Operand),
+    Binary(BinaryOp, AssemblyType, Operand, Operand),
+    Idiv(AssemblyType, Operand),
+    Cdq(AssemblyType),
     Ret,
-    Cmp(Operand, Operand),
+    Cmp(AssemblyType, Operand, Operand),
     Jmp(String),
     JmpCc(ConditionCode, String),
     SetCc(ConditionCode, Operand),
@@ -87,36 +110,34 @@ pub enum Instruction {
 impl Instruction {
     fn emit(&self) -> String {
         match self {
-            Self::AllocateStack(v) => {
-                format!("    subq ${}, %rsp\n", v)
-            }
-            Self::DeallocateStack(v) => {
-                format!("    addq ${}, %rsp\n", v)
-            }
-            Self::Mov(dst, src) => format!("    movl {}, {}\n", dst.emit(), src.emit()),
-            Self::Unary(op, src) => match op {
-                UnaryOp::Neg => format!("    negl {}\n", src.emit()),
-                UnaryOp::Not => format!("    notl {}\n", src.emit()),
+            Self::Mov(ty, src, dst) => format!("    mov{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty)),
+            Self::Movsx(src, dst) => format!("    movslq {}, {}\n", src.emit_longword(), dst.emit_quadword()),
+            Self::Unary(op, ty, src) => match op {
+                UnaryOp::Neg => format!("    neg{} {}\n", ty.postfix(), src.emit(*ty)),
+                UnaryOp::Not => format!("    not{} {}\n", ty.postfix(), src.emit(*ty)),
             },
-            Self::Binary(op, src, dst) => match op {
-                BinaryOp::Add => format!("    addl {}, {}\n", src.emit(), dst.emit()),
-                BinaryOp::Sub => format!("    subl {}, {}\n", src.emit(), dst.emit()),
-                BinaryOp::Mul => format!("    imull {}, {}\n", src.emit(), dst.emit()),
-                BinaryOp::And => format!("    andl {}, {}\n", src.emit(), dst.emit()),
-                BinaryOp::Xor => format!("    xorl {}, {}\n", src.emit(), dst.emit()),
-                BinaryOp::Or => format!("    orl {}, {}\n", src.emit(), dst.emit()),
-                BinaryOp::Sal => format!("    sall {}, {}\n", src.emit_1byte(), dst.emit()),
-                BinaryOp::Sar => format!("    sarl {}, {}\n", src.emit_1byte(), dst.emit()),
+            Self::Binary(op, ty, src, dst) => match op {
+                BinaryOp::Add => format!("    add{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty)),
+                BinaryOp::Sub => format!("    sub{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty)),
+                BinaryOp::Mul => format!("    imul{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty)),
+                BinaryOp::And => format!("    and{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty)),
+                BinaryOp::Xor => format!("    xor{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty)),
+                BinaryOp::Or => format!("    or{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty)),
+                BinaryOp::Sal => format!("    sal{} {}, {}\n", ty.postfix(), src.emit_byte(), dst.emit(*ty)),
+                BinaryOp::Sar => format!("    sar{} {}, {}\n", ty.postfix(), src.emit_byte(), dst.emit(*ty)),
             },
-            Self::Idiv(src) => format!("    idivl {}\n", src.emit()),
+            Self::Idiv(ty, src) => format!("    idiv{} {}\n", ty.postfix(), src.emit(*ty)),
             Self::Ret => "    movq %rbp, %rsp\n    popq %rbp\n    ret\n".to_string(),
-            Self::Cdq => "    cdq\n".to_string(),
+            Self::Cdq(ty) => match ty {
+                AssemblyType::Longword => "    cdq\n".to_string(),
+                AssemblyType::Quadword => "    cqo\n".to_string(),
+            }
             Self::JmpCc(code, label) => format!("    j{} .L{}\n", code.emit(), &label),
-            Self::SetCc(code, src) => format!("    set{} {}\n", code.emit(), src.emit_1byte()),
-            Self::Cmp(src1, src2) => format!("    cmpl {}, {}\n", src1.emit(), src2.emit()),
+            Self::SetCc(code, src) => format!("    set{} {}\n", code.emit(), src.emit_byte()),
+            Self::Cmp(ty, src1, src2) => format!("    cmp{} {}, {}\n", ty.postfix(), src1.emit(*ty), src2.emit(*ty)),
             Self::Jmp(label) => format!("    jmp .L{}\n", &label),
             Self::Label(label) => format!(".L{}:\n", &label),
-            Self::Push(src) => format!("    pushq {}\n", src.emit_8byte()),
+            Self::Push(src) => format!("    pushq {}\n", src.emit_quadword()),
             Self::Call(label) => format!("    call {}\n", &label),
         }
     }
@@ -124,7 +145,7 @@ impl Instruction {
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Operand {
-    Imm(i32),
+    Imm(i64),
     Reg(Reg),
     Pseudo(String),
     Stack(i32),
@@ -132,31 +153,37 @@ pub enum Operand {
 }
 
 impl Operand {
-    fn emit(&self) -> String {
-        match self {
-            Self::Imm(v) => format!("${v}"),
-            Self::Reg(r) => r.emit_4byte(),
-            Self::Stack(o) => format!("{o}(%rbp)"),
-            Self::Pseudo(_) => panic!("Pseudo register cannot be emitted"),
-            Self::Data(d) => format!("{d}(%rip)"),
-
+    fn emit(&self, ty: AssemblyType) -> String {
+        match ty {
+            AssemblyType::Longword => self.emit_longword(),
+            AssemblyType::Quadword => self.emit_quadword(),
         }
     }
 
-    fn emit_8byte(&self) -> String {
+    fn emit_quadword(&self) -> String {
         match self {
             Self::Imm(v) => format!("${v}"),
-            Self::Reg(r) => r.emit_8byte(),
+            Self::Reg(r) => r.emit_quadword(),
             Self::Stack(o) => format!("{o}(%rbp)"),
             Self::Pseudo(_) => panic!("Pseudo register cannot be emitted"),
             Self::Data(d) => format!("{d}(%rip)"),
         }
     }
 
-    fn emit_1byte(&self) -> String {
+    fn emit_longword(&self) -> String {
         match self {
             Self::Imm(v) => format!("${v}"),
-            Self::Reg(r) => r.emit_1byte(),
+            Self::Reg(r) => r.emit_longword(),
+            Self::Stack(o) => format!("{o}(%rbp)"),
+            Self::Pseudo(_) => panic!("Pseudo register cannot be emitted"),
+            Self::Data(d) => format!("{d}(%rip)"),
+        }
+    }
+
+    fn emit_byte(&self) -> String {
+        match self {
+            Self::Imm(v) => format!("${v}"),
+            Self::Reg(r) => r.emit_byte(),
             Self::Stack(o) => format!("{o}(%rbp)"),
             Self::Pseudo(_) => panic!("Pseudo register cannot be emitted"),
             Self::Data(d) => format!("{d}(%rip)"),
@@ -167,7 +194,12 @@ impl Operand {
 impl From<tacky::Value> for Operand {
     fn from(value: tacky::Value) -> Self {
         match value {
-            tacky::Value::Constant(v) => Self::Imm(v),
+            tacky::Value::Constant(v) => {
+                match v {
+                    ast::Const::Int(i) => Self::Imm(i as i64),
+                    ast::Const::Long(i) => Self::Imm(i),
+                }
+            } 
             tacky::Value::Var(v) => Self::Pseudo(v),
         }
     }
@@ -184,10 +216,19 @@ pub enum Reg {
     R9,
     R10,
     R11,
+    SP,
+
 }
 
 impl Reg {
-    fn emit_8byte(&self) -> String {
+    fn emit(&self, ty: AssemblyType) -> String {
+        match ty {
+            AssemblyType::Longword => self.emit_longword(),
+            AssemblyType::Quadword => self.emit_quadword(),
+        }
+    }
+
+    fn emit_quadword(&self) -> String {
         match self {
             Self::AX => "%rax".to_string(),
             Self::CX => "%rcx".to_string(),
@@ -198,10 +239,11 @@ impl Reg {
             Self::R9 => "%r9".to_string(),
             Self::R10 => "%r10".to_string(),
             Self::R11 => "%r11".to_string(),
+            Self::SP => "%rsp".to_string(),
         }
     }
 
-    fn emit_4byte(&self) -> String {
+    fn emit_longword(&self) -> String {
         match self {
             Self::AX => "%eax".to_string(),
             Self::CX => "%ecx".to_string(),
@@ -212,10 +254,11 @@ impl Reg {
             Self::R9 => "%r9d".to_string(),
             Self::R10 => "%r10d".to_string(),
             Self::R11 => "%r11d".to_string(),
+            Self::SP => "%esp".to_string(),
         }
     }
 
-    fn emit_1byte(&self) -> String {
+    fn emit_byte(&self) -> String {
         match self {
             Self::AX => "%al".to_string(),
             Self::CX => "%cl".to_string(),
@@ -226,6 +269,7 @@ impl Reg {
             Self::R9 => "%r9b".to_string(),
             Self::R10 => "%r10b".to_string(),
             Self::R11 => "%r11b".to_string(),
+            Self::SP => "%spb".to_string(),
         }
     }
 }
@@ -239,16 +283,32 @@ impl Program {
             if v.global {
                 output += &format!("    .globl {}\n", &v.name);
             }
-            if v.init != 0 {
-                output += "    .data\n";
-                output += "    .align 4\n";
-                output += &format!("{}:\n", &v.name);
-                output += &format!("    .long {}\n", v.init);
-            } else {
-                output += "    .bss\n";
-                output += "    .align 4\n";
-                output += &format!("{}:\n", &v.name);
-                output += "    .zero 4\n";
+            
+            match v.init {
+                StaticInit::Int(0) => {
+                    output += "    .bss\n";
+                    output += &format!("    .align {}\n", v.alignment);
+                    output += &format!("{}:\n", &v.name);
+                    output += &format!("    .zero {}\n", v.alignment);
+                }
+                StaticInit::Int(i) => {
+                    output += "    .data\n";
+                    output += &format!("    .align {}\n", v.alignment);
+                    output += &format!("{}:\n", &v.name);
+                    output += &format!("    .long {}\n", i);
+                }
+                StaticInit::Long(0) => {
+                    output += "    .bss\n";
+                    output += &format!("    .align {}\n", v.alignment);
+                    output += &format!("{}:\n", &v.name);
+                    output += &format!("    .zero {}\n", v.alignment);
+                }
+                StaticInit::Long(i) => {
+                    output += "    .data\n";
+                    output += &format!("    .align {}\n", v.alignment);
+                    output += &format!("{}:\n", &v.name);
+                    output += &format!("    .quad {}\n", i);
+                }
             }
         }
 

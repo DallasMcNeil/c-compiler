@@ -4,8 +4,10 @@ use crate::ast;
 pub enum TokenType {
     Id,
     IntConstant,
+    LongConstant,
     // Keywords
     Int,
+    Long,
     Return,
     Void,
     If,
@@ -173,7 +175,9 @@ impl std::fmt::Display for TokenType {
         let string = match self {
             TokenType::Id => "<identifier>",
             TokenType::IntConstant => "<int>",
+            TokenType::LongConstant => "<long>",
             TokenType::Int => "int",
+            TokenType::Long => "long",
             TokenType::Return => "return",
             TokenType::Void => "void",
             TokenType::If => "if",

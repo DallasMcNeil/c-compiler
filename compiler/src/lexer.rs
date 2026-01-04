@@ -39,6 +39,9 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                     "int" => {
                         add_token(start, end - start, TokenType::Int);
                     }
+                    "long" => {
+                        add_token(start, end - start, TokenType::Long);
+                    }
                     "void" => {
                         add_token(start, end - start, TokenType::Void);
                     }
@@ -97,6 +100,13 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                 while peek(0).is_some_and(|c| c.is_ascii_digit()) {
                     consume();
                 }
+                
+                let mut is_long = false;
+                if peek(0).is_some_and(|c| c == b'L' || c == b'l') {
+                    is_long = true;
+                    consume();
+                }
+
                 // Check for alphanumeric after, which would make this an invalid identifier
                 if peek(0).is_some_and(|c| c.is_ascii_alphabetic()) {
                     let mut len: usize = 1;
@@ -111,7 +121,11 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                     consume_n(len);
                 } else {
                     let end = pos.get();
-                    add_token(start, end - start, TokenType::IntConstant)
+                    if is_long {
+                        add_token(start, end - start, TokenType::LongConstant)
+                    } else {
+                        add_token(start, end - start, TokenType::IntConstant)
+                    }
                 }
             }
             // Whitespace

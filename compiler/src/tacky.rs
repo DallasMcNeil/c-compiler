@@ -1,4 +1,5 @@
-use crate::ast;
+use crate::{ast, semantic_analysis::type_checking, types::Type};
+use crate::symbols;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Program {
@@ -10,7 +11,8 @@ pub struct Program {
 pub struct StaticVariable {
     pub id: String,
     pub global: bool,
-    pub init: i32,   
+    pub ty: Type,
+    pub init: symbols::StaticInit,   
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -33,6 +35,8 @@ pub enum Instruction {
     JumpIfNotZero(Value, String),
     Label(String),
     FnCall(String, Vec<Value>, Value),
+    SignExtend(Value, Value),
+    Truncate(Value, Value),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -117,6 +121,6 @@ impl From<ast::BinaryOp> for BinaryOp {
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Value {
-    Constant(i32),
+    Constant(ast::Const),
     Var(String),
 }

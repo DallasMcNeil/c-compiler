@@ -1,16 +1,19 @@
 use std::collections::HashMap;
+use std::os::unix::raw::off_t;
 
 use crate::assembly::{Instruction, Operand, Reg};
 use crate::semantic_analysis::type_checking;
+use crate::types::Type;
+use crate::{symbols, types};
 use crate::{assembly, context::Context, tacky};
 
-pub fn generate(context: &Context, tacky: tacky::Program) -> assembly::Program {
+pub fn generate(context: &mut Context, tacky: tacky::Program) -> assembly::Program {
     let mut state = AssemblyGeneratorState { context };
     state.generate(tacky)
 }
 
 struct AssemblyGeneratorState<'a> {
-    context: &'a Context,
+    context: &'a mut Context,
 }
 
 impl<'a> AssemblyGeneratorState<'a> {
@@ -18,16 +21,44 @@ impl<'a> AssemblyGeneratorState<'a> {
 
     fn generate(&mut self, tacky: tacky::Program) -> assembly::Program {
         let mut program = self.generate_program(tacky);
+        self.make_assembly_symbols();
         self.replace_pseudoregisters(&mut program);
         self.fix_instructions(&mut program);
         program
     }
 
     fn is_function_global(&self, name: &String) -> bool {
-        if let type_checking::SymbolAttr::Fn { defined:_, global } = self.context.symbols.get(name).unwrap().attr {
+        if let symbols::SymbolAttr::Fn { defined:_, global } = self.context.symbols.get(name).unwrap().attr {
             global
         } else {
             false
+        }
+    }
+
+    fn value_assembly_type(&self, value:&tacky::Value) -> assembly::AssemblyType {
+       match &value {
+            tacky::Value::Var(v) => {
+                self.symbol_assembly_type(v)
+            }
+            &tacky::Value::Constant(c) => {
+                match c {
+                    crate::ast::Const::Int(_) => assembly::AssemblyType::Longword,
+                    crate::ast::Const::Long(_) => assembly::AssemblyType::Quadword,
+                }
+            }
+        }
+    }
+
+    fn symbol_assembly_type(&self, name:&String) -> assembly::AssemblyType {
+        let ty = &self.context.symbols.get(name).unwrap().symbol_type;
+        self.type_assembly_type(ty) 
+    }
+
+    fn type_assembly_type(&self, ty:&Type) -> assembly::AssemblyType {
+        match ty {
+            types::Type::Int => assembly::AssemblyType::Longword,
+            types::Type::Long => assembly::AssemblyType::Quadword,
+            types::Type::Fn(_) => unreachable!()
         }
     }
 
@@ -37,7 +68,8 @@ impl<'a> AssemblyGeneratorState<'a> {
             assembly::StackVar {
                 name: v.id,
                 global: v.global,
-                init: v.init         
+                init: v.init,
+                alignment: v.ty.alignment(),
             }
         ).collect();
         assembly::Program { fns, vars }
@@ -51,12 +83,14 @@ impl<'a> AssemblyGeneratorState<'a> {
             .unwrap_or((ast.params.as_slice(), &[]));
         for r in reg_params.iter().enumerate() {
             instructions.push(Instruction::Mov(
+                self.symbol_assembly_type(r.1),
                 Operand::Reg(Self::ARG_REGISTERS[r.0]),
                 Operand::Pseudo(r.1.clone()),
             ));
         }
         for s in stack_params.iter().enumerate() {
             instructions.push(Instruction::Mov(
+                self.symbol_assembly_type(s.1),
                 Operand::Stack(((s.0 + 2) as i32) * 8),
                 Operand::Pseudo(s.1.clone()),
             ));
@@ -64,147 +98,158 @@ impl<'a> AssemblyGeneratorState<'a> {
         for i in ast.instructions {
             match i {
                 tacky::Instruction::Unary(op, dst, src) => {
+                    let ty = self.value_assembly_type(&src);
                     match op {
                         tacky::UnaryOp::Complement => {
-                            instructions.push(Instruction::Mov(src.into(), dst.clone().into()));
+                            instructions.push(Instruction::Mov(ty, src.into(), dst.clone().into()));
                             instructions
-                                .push(Instruction::Unary(assembly::UnaryOp::Not, dst.into()));
+                                .push(Instruction::Unary(assembly::UnaryOp::Not, ty, dst.into()));
                         }
                         tacky::UnaryOp::Negate => {
-                            instructions.push(Instruction::Mov(src.into(), dst.clone().into()));
+                            instructions.push(Instruction::Mov(ty, src.into(), dst.clone().into()));
                             instructions
-                                .push(Instruction::Unary(assembly::UnaryOp::Neg, dst.into()));
+                                .push(Instruction::Unary(assembly::UnaryOp::Neg, ty, dst.into()));
                         }
                         tacky::UnaryOp::Not => {
-                            instructions.push(Instruction::Cmp(Operand::Imm(0), src.into()));
+                            instructions.push(Instruction::Cmp(ty, Operand::Imm(0), src.into()));
                             instructions
-                                .push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                                .push(Instruction::Mov(ty, Operand::Imm(0), dst.clone().into()));
                             instructions
                                 .push(Instruction::SetCc(assembly::ConditionCode::E, dst.into()));
                         }
                     };
                 }
                 tacky::Instruction::Return(src) => {
-                    instructions.push(Instruction::Mov(src.into(), Operand::Reg(Reg::AX)));
+                    let ty = self.value_assembly_type(&src);
+                    instructions.push(Instruction::Mov(ty, src.into(), Operand::Reg(Reg::AX)));
                     instructions.push(Instruction::Ret);
                 }
                 tacky::Instruction::Binary(op, dst, left, right) => {
+                    let ty = self.value_assembly_type(&left);
                     match op {
                         tacky::BinaryOp::Add => {
-                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Mov(ty, left.into(), dst.clone().into()));
                             instructions.push(Instruction::Binary(
                                 assembly::BinaryOp::Add,
+                                ty,
                                 right.into(),
                                 dst.into(),
                             ));
                         }
                         tacky::BinaryOp::Subtract => {
-                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Mov(ty, left.into(), dst.clone().into()));
                             instructions.push(Instruction::Binary(
                                 assembly::BinaryOp::Sub,
+                                ty,
                                 right.into(),
                                 dst.into(),
                             ));
                         }
                         tacky::BinaryOp::Multiply => {
-                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Mov(ty, left.into(), dst.clone().into()));
                             instructions.push(Instruction::Binary(
                                 assembly::BinaryOp::Mul,
+                                ty,
                                 right.into(),
                                 dst.into(),
                             ));
                         }
                         tacky::BinaryOp::BitAnd => {
-                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Mov(ty, left.into(), dst.clone().into()));
                             instructions.push(Instruction::Binary(
                                 assembly::BinaryOp::And,
+                                ty,
                                 right.into(),
                                 dst.into(),
                             ));
                         }
                         tacky::BinaryOp::BitOr => {
-                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Mov(ty, left.into(), dst.clone().into()));
                             instructions.push(Instruction::Binary(
                                 assembly::BinaryOp::Or,
+                                ty,
                                 right.into(),
                                 dst.into(),
                             ));
                         }
                         tacky::BinaryOp::Xor => {
-                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Mov(ty, left.into(), dst.clone().into()));
                             instructions.push(Instruction::Binary(
                                 assembly::BinaryOp::Xor,
+                                ty,
                                 right.into(),
                                 dst.into(),
                             ));
                         }
                         tacky::BinaryOp::ShiftLeft => {
-                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Mov(ty, left.into(), dst.clone().into()));
                             instructions.push(Instruction::Binary(
                                 assembly::BinaryOp::Sal,
+                                ty,
                                 right.into(),
                                 dst.into(),
                             ));
                         }
                         tacky::BinaryOp::ShiftRight => {
-                            instructions.push(Instruction::Mov(left.into(), dst.clone().into()));
+                            instructions.push(Instruction::Mov(ty, left.into(), dst.clone().into()));
                             instructions.push(Instruction::Binary(
                                 assembly::BinaryOp::Sar,
+                                ty,
                                 right.into(),
                                 dst.into(),
                             ));
                         }
                         tacky::BinaryOp::Divide => {
-                            instructions.push(Instruction::Mov(left.into(), Operand::Reg(Reg::AX)));
-                            instructions.push(Instruction::Cdq);
-                            instructions.push(Instruction::Idiv(right.into()));
-                            instructions.push(Instruction::Mov(Operand::Reg(Reg::AX), dst.into()));
+                            instructions.push(Instruction::Mov(ty, left.into(), Operand::Reg(Reg::AX)));
+                            instructions.push(Instruction::Cdq(ty));
+                            instructions.push(Instruction::Idiv(ty, right.into()));
+                            instructions.push(Instruction::Mov(ty, Operand::Reg(Reg::AX), dst.into()));
                         }
                         tacky::BinaryOp::Remainder => {
-                            instructions.push(Instruction::Mov(left.into(), Operand::Reg(Reg::AX)));
-                            instructions.push(Instruction::Cdq);
-                            instructions.push(Instruction::Idiv(right.into()));
-                            instructions.push(Instruction::Mov(Operand::Reg(Reg::DX), dst.into()));
+                            instructions.push(Instruction::Mov(ty, left.into(), Operand::Reg(Reg::AX)));
+                            instructions.push(Instruction::Cdq(ty));
+                            instructions.push(Instruction::Idiv(ty, right.into()));
+                            instructions.push(Instruction::Mov(ty, Operand::Reg(Reg::DX), dst.into()));
                         }
                         tacky::BinaryOp::Equal => {
-                            instructions.push(Instruction::Cmp(right.into(), left.into()));
+                            instructions.push(Instruction::Cmp(ty, right.into(), left.into()));
                             instructions
-                                .push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                                .push(Instruction::Mov(assembly::AssemblyType::Longword, Operand::Imm(0), dst.clone().into()));
                             instructions
                                 .push(Instruction::SetCc(assembly::ConditionCode::E, dst.into()));
                         }
                         tacky::BinaryOp::NotEqual => {
-                            instructions.push(Instruction::Cmp(right.into(), left.into()));
+                            instructions.push(Instruction::Cmp(ty, right.into(), left.into()));
                             instructions
-                                .push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                                .push(Instruction::Mov(assembly::AssemblyType::Longword, Operand::Imm(0), dst.clone().into()));
                             instructions
                                 .push(Instruction::SetCc(assembly::ConditionCode::NE, dst.into()));
                         }
                         tacky::BinaryOp::LessThan => {
-                            instructions.push(Instruction::Cmp(right.into(), left.into()));
+                            instructions.push(Instruction::Cmp(ty, right.into(), left.into()));
                             instructions
-                                .push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                                .push(Instruction::Mov(assembly::AssemblyType::Longword, Operand::Imm(0), dst.clone().into()));
                             instructions
                                 .push(Instruction::SetCc(assembly::ConditionCode::L, dst.into()));
                         }
                         tacky::BinaryOp::LessOrEqual => {
-                            instructions.push(Instruction::Cmp(right.into(), left.into()));
+                            instructions.push(Instruction::Cmp(ty, right.into(), left.into()));
                             instructions
-                                .push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                                .push(Instruction::Mov(assembly::AssemblyType::Longword, Operand::Imm(0), dst.clone().into()));
                             instructions
                                 .push(Instruction::SetCc(assembly::ConditionCode::LE, dst.into()));
                         }
                         tacky::BinaryOp::MoreThan => {
-                            instructions.push(Instruction::Cmp(right.into(), left.into()));
+                            instructions.push(Instruction::Cmp(ty, right.into(), left.into()));
                             instructions
-                                .push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                                .push(Instruction::Mov(assembly::AssemblyType::Longword, Operand::Imm(0), dst.clone().into()));
                             instructions
                                 .push(Instruction::SetCc(assembly::ConditionCode::G, dst.into()));
                         }
                         tacky::BinaryOp::MoreOrEqual => {
-                            instructions.push(Instruction::Cmp(right.into(), left.into()));
+                            instructions.push(Instruction::Cmp(ty, right.into(), left.into()));
                             instructions
-                                .push(Instruction::Mov(Operand::Imm(0), dst.clone().into()));
+                                .push(Instruction::Mov(assembly::AssemblyType::Longword, Operand::Imm(0), dst.clone().into()));
                             instructions
                                 .push(Instruction::SetCc(assembly::ConditionCode::GE, dst.into()));
                         }
@@ -212,15 +257,18 @@ impl<'a> AssemblyGeneratorState<'a> {
                 }
                 tacky::Instruction::Jump(label) => instructions.push(Instruction::Jmp(label)),
                 tacky::Instruction::JumpIfZero(value, label) => {
-                    instructions.push(Instruction::Cmp(Operand::Imm(0), value.into()));
+                    let ty = self.value_assembly_type(&value);
+                    instructions.push(Instruction::Cmp(ty, Operand::Imm(0), value.into()));
                     instructions.push(Instruction::JmpCc(assembly::ConditionCode::E, label));
                 }
                 tacky::Instruction::JumpIfNotZero(value, label) => {
-                    instructions.push(Instruction::Cmp(Operand::Imm(0), value.into()));
+                    let ty = self.value_assembly_type(&value);
+                    instructions.push(Instruction::Cmp(ty, Operand::Imm(0), value.into()));
                     instructions.push(Instruction::JmpCc(assembly::ConditionCode::NE, label));
                 }
                 tacky::Instruction::Copy(src, dst) => {
-                    instructions.push(Instruction::Mov(src.into(), dst.into()));
+                    let ty = self.value_assembly_type(&src);
+                    instructions.push(Instruction::Mov(ty, src.into(), dst.into()));
                 }
                 tacky::Instruction::Label(label) => {
                     instructions.push(Instruction::Label(label));
@@ -232,22 +280,24 @@ impl<'a> AssemblyGeneratorState<'a> {
                     // Calculate required stack padding
                     let stack_padding = (stack_args.len() % 2) * 8;
                     if stack_padding > 0 {
-                        instructions.push(Instruction::AllocateStack(stack_padding as i32));
+                        instructions.push(Instruction::Binary(assembly::BinaryOp::Sub, assembly::AssemblyType::Quadword, Operand::Imm(stack_padding as i64), Operand::Reg(Reg::SP)));
                     }
 
                     for r in reg_args.iter().enumerate() {
                         instructions.push(Instruction::Mov(
+                            self.value_assembly_type(r.1),
                             r.1.clone().into(),
                             Operand::Reg(Self::ARG_REGISTERS[r.0]),
                         ));
                     }
                     for r in stack_args.iter().rev() {
+                        let ty = self.value_assembly_type(r);
                         match r.clone().into() {
-                            o if matches!(o, Operand::Imm(_) | Operand::Reg(_)) => {
+                            o if matches!(o, Operand::Imm(_) | Operand::Reg(_)) || ty == assembly::AssemblyType:: Quadword => {
                                 instructions.push(Instruction::Push(o))
                             }
                             o => {
-                                instructions.push(Instruction::Mov(o, Operand::Reg(Reg::AX)));
+                                instructions.push(Instruction::Mov(assembly::AssemblyType::Longword, o, Operand::Reg(Reg::AX)));
                                 instructions.push(Instruction::Push(Operand::Reg(Reg::AX)));
                             }
                         }
@@ -261,10 +311,16 @@ impl<'a> AssemblyGeneratorState<'a> {
 
                     let bytes_to_remove = 8 * stack_args.len() + stack_padding;
                     if bytes_to_remove > 0 {
-                        instructions.push(Instruction::DeallocateStack(bytes_to_remove as i32));
+                        instructions.push(Instruction::Binary(assembly::BinaryOp::Add, assembly::AssemblyType::Quadword, Operand::Imm(bytes_to_remove as i64), Operand::Reg(Reg::SP)));
                     }
 
-                    instructions.push(Instruction::Mov(Operand::Reg(Reg::AX), result.into()));
+                    instructions.push(Instruction::Mov(self.value_assembly_type(&result), Operand::Reg(Reg::AX), result.into()));
+                }
+                tacky::Instruction::SignExtend(src, dst) => {
+                    instructions.push(Instruction::Movsx(src.into(), dst.into()));
+                }
+                tacky::Instruction::Truncate(src, dst) => {
+                    instructions.push(Instruction::Mov(assembly::AssemblyType::Longword, src.into(), dst.into()));
                 }
             }
         }
@@ -282,46 +338,50 @@ impl<'a> AssemblyGeneratorState<'a> {
         for f in program.fns.iter_mut() {
             let mut allocations = HashMap::<String, i32>::new();
             let mut replace = |operand: &mut Operand| {
-                if let Operand::Pseudo(n) = operand {
-                    if let Some(s) = self.context.symbols.get(n) {
-                        if let type_checking::SymbolAttr::VarStatic { initial_value:_, global:_ } = s.attr {
-                            *operand = Operand::Data(n.clone());
-                            return;
+                if let Operand::Pseudo(n) = operand && let symbols::AssemblySymbolEntry::Obj{ty, is_static} = self.context.assembly_symbols.get(n).unwrap() {
+                    if *is_static {
+                        *operand = Operand::Data(n.clone());
+                    } else {
+                        match allocations.get(n) {
+                            None => {
+                                // Determine next aligned spot in stack by rounding stack up by ty.size()
+                                let size = ty.size() - 1;
+                                let offset = (f.stack_size + size) & !size;
+                                f.stack_size = offset + (size + 1);
+                                allocations.insert(n.clone(), -f.stack_size);
+                                *operand = Operand::Stack(-f.stack_size)
+                            }
+                            Some(v) => *operand = Operand::Stack(*v),
                         }
-                    }
-                    match allocations.get(n) {
-                        None => {
-                            f.stack_size += 4;
-                            allocations.insert(n.clone(), -f.stack_size);
-                            *operand = Operand::Stack(-f.stack_size)
-                        }
-                        Some(v) => *operand = Operand::Stack(*v),
                     }
                 }
             };
             for i in f.instructions.iter_mut() {
                 match i {
-                    Instruction::AllocateStack(_) => {}
-                    Instruction::Cdq => {}
+                    Instruction::Cdq(_) => {}
                     Instruction::Ret => {}
                     Instruction::Jmp(_) => {}
                     Instruction::JmpCc(_, _) => {}
                     Instruction::Label(_) => {}
-                    Instruction::Mov(src, dst) => {
+                    Instruction::Mov(_, src, dst) => {
                         replace(src);
                         replace(dst);
                     }
-                    Instruction::Unary(_, src) => {
+                    Instruction::Movsx(src, dst) => {
+                        replace(src);
+                        replace(dst);
+                    }
+                    Instruction::Unary(_, _, src) => {
                         replace(src);
                     }
-                    Instruction::Binary(_, src1, src2) => {
+                    Instruction::Binary(_, _, src1, src2) => {
                         replace(src1);
                         replace(src2);
                     }
-                    Instruction::Idiv(src) => {
+                    Instruction::Idiv(_, src) => {
                         replace(src);
                     }
-                    Instruction::Cmp(src, dst) => {
+                    Instruction::Cmp(_, src, dst) => {
                         replace(src);
                         replace(dst);
                     }
@@ -331,7 +391,6 @@ impl<'a> AssemblyGeneratorState<'a> {
                     Instruction::Push(src) => {
                         replace(src);
                     }
-                    Instruction::DeallocateStack(_) => {}
                     Instruction::Call(_) => {}
                 }
             }
@@ -343,45 +402,75 @@ impl<'a> AssemblyGeneratorState<'a> {
             // I hate this whole thing, must be a far better way to iter through and change contents
             let mut instructions = vec![];
             std::mem::swap(&mut instructions, &mut f.instructions);
-            // Round up to nearest 16
-            f.instructions
-                .push(Instruction::AllocateStack((f.stack_size + 15) & !15));
+            // Stack size to nearest 16
+            let stack_size = ((f.stack_size + 15) & !15) as i64;
+
+            f.instructions.push(Instruction::Binary(assembly::BinaryOp::Sub, assembly::AssemblyType::Quadword, Operand::Imm(stack_size), Operand::Reg(Reg::SP)));
+
             let is_mem = |o:&Operand| matches!(o, Operand::Stack(_) | Operand::Data(_));
+            let imm_too_large = |o:&Operand| matches!(o, Operand::Imm(i) if *i > i32::MAX as i64 || *i < i32::MIN as i64);
             for i in instructions.into_iter() {
                 match i {
                     // Mov can't be between stack addresses
-                    Instruction::Mov(src, dst) if is_mem(&src) && is_mem(&dst) =>
+                    Instruction::Mov(ty, src, dst) if is_mem(&src) && is_mem(&dst) =>
                     {
                         f.instructions
-                            .push(Instruction::Mov(src, Operand::Reg(Reg::R10)));
+                            .push(Instruction::Mov(ty, src, Operand::Reg(Reg::R10)));
                         f.instructions
-                            .push(Instruction::Mov(Operand::Reg(Reg::R10), dst));
+                            .push(Instruction::Mov(ty, Operand::Reg(Reg::R10), dst));
+                    }
+                    // Mov long src immediate shouldn't be too large (just prevents a warning)
+                    Instruction::Mov(assembly::AssemblyType::Longword, src, dst) if imm_too_large(&src) =>
+                    {
+                        if let Operand::Imm(v) = src {
+                            let v = v as i32 as i64;
+                            f.instructions
+                                .push(Instruction::Mov(assembly::AssemblyType::Longword, Operand::Imm(v), dst));
+                        } 
+                    }
+                    // Mov large immediate straight into memory can't be done
+                    Instruction::Mov(ty, src, dst) if imm_too_large(&src) && is_mem(&dst) =>
+                    {
+                        f.instructions
+                            .push(Instruction::Mov(ty, src, Operand::Reg(Reg::R10)));
+                        f.instructions
+                            .push(Instruction::Mov(ty, Operand::Reg(Reg::R10), dst));
                     }
                     // Cmp can't be between stack addresses
-                    Instruction::Cmp(src, dst)
+                    Instruction::Cmp(ty, src, dst)
                         if is_mem(&src) && is_mem(&dst) =>
                     {
                         f.instructions
-                            .push(Instruction::Mov(src, Operand::Reg(Reg::R10)));
+                            .push(Instruction::Mov(ty, src, Operand::Reg(Reg::R10)));
                         f.instructions
-                            .push(Instruction::Cmp(Operand::Reg(Reg::R10), dst));
+                            .push(Instruction::Cmp(ty, Operand::Reg(Reg::R10), dst));
                     }
                     // Divides can't use immediate values as src
-                    Instruction::Idiv(src) if matches!(src, Operand::Imm(_)) => {
+                    Instruction::Idiv(ty, src) if matches!(src, Operand::Imm(_)) => {
                         f.instructions
-                            .push(Instruction::Mov(src, Operand::Reg(Reg::R10)));
+                            .push(Instruction::Mov(ty, src, Operand::Reg(Reg::R10)));
                         f.instructions
-                            .push(Instruction::Idiv(Operand::Reg(Reg::R10)));
+                            .push(Instruction::Idiv(ty, Operand::Reg(Reg::R10)));
+                    }
+                    // Cmp operands can't have immediates larger than a signed int
+                    Instruction::Cmp(ty, src1, src2) if imm_too_large(&src1) || imm_too_large(&src2) =>
+                    {
+                        f.instructions
+                            .push(Instruction::Mov(ty, src1, Operand::Reg(Reg::R10)));
+                        f.instructions
+                            .push(Instruction::Mov(ty, src2, Operand::Reg(Reg::R11)));
+                        f.instructions
+                            .push(Instruction::Cmp(ty, Operand::Reg(Reg::R10), Operand::Reg(Reg::R11)));
                     }
                     // Cmp can't use immediate as second src
-                    Instruction::Cmp(src1, src2) if matches!(src2, Operand::Imm(_)) => {
+                    Instruction::Cmp(ty, src1, src2) if matches!(src2, Operand::Imm(_)) => {
                         f.instructions
-                            .push(Instruction::Mov(src2, Operand::Reg(Reg::R10)));
+                            .push(Instruction::Mov(ty, src2, Operand::Reg(Reg::R10)));
                         f.instructions
-                            .push(Instruction::Cmp(src1, Operand::Reg(Reg::R10)));
+                            .push(Instruction::Cmp(ty, src1, Operand::Reg(Reg::R10)));
                     }
                     // Add, Sub, Or, And, Xor, operands can't both be on stack
-                    Instruction::Binary(op, src, dst)
+                    Instruction::Binary(op, ty, src, dst)
                         if (op == assembly::BinaryOp::Add
                             || op == assembly::BinaryOp::Sub
                             || op == assembly::BinaryOp::And
@@ -391,12 +480,12 @@ impl<'a> AssemblyGeneratorState<'a> {
                             && is_mem(&dst) =>
                     {
                         f.instructions
-                            .push(Instruction::Mov(src, Operand::Reg(Reg::R10)));
+                            .push(Instruction::Mov(ty, src, Operand::Reg(Reg::R10)));
                         f.instructions
-                            .push(Instruction::Binary(op, Operand::Reg(Reg::R10), dst));
+                            .push(Instruction::Binary(op, ty, Operand::Reg(Reg::R10), dst));
                     }
                     // Sal, Sar must use CL for src if not a immediate
-                    Instruction::Binary(op, src, dst)
+                    Instruction::Binary(op, ty, src, dst)
                         if (op == assembly::BinaryOp::Sal || op == assembly::BinaryOp::Sar)
                             && !matches!(src, assembly::Operand::Imm(_)) =>
                     {
@@ -404,27 +493,83 @@ impl<'a> AssemblyGeneratorState<'a> {
                         // What if value in memory/register is more than 255?
                         // I think this may break
                         f.instructions
-                            .push(Instruction::Mov(src, Operand::Reg(Reg::CX)));
+                            .push(Instruction::Mov(ty, src, Operand::Reg(Reg::CX)));
                         f.instructions
-                            .push(Instruction::Binary(op, Operand::Reg(Reg::CX), dst));
+                            .push(Instruction::Binary(op, ty, Operand::Reg(Reg::CX), dst));
                     }
                     // Mul must use register for destination
-                    Instruction::Binary(op, src, dst)
+                    Instruction::Binary(op, ty, src, dst)
                         if op == assembly::BinaryOp::Mul && is_mem(&dst) =>
                     {
                         f.instructions
-                            .push(Instruction::Mov(src, Operand::Reg(Reg::R11)));
+                            .push(Instruction::Mov(ty, src, Operand::Reg(Reg::R11)));
                         f.instructions.push(Instruction::Binary(
                             op,
+                            ty,
                             dst.clone(),
                             Operand::Reg(Reg::R11),
                         ));
                         f.instructions
-                            .push(Instruction::Mov(Operand::Reg(Reg::R11), dst));
+                            .push(Instruction::Mov(ty, Operand::Reg(Reg::R11), dst));
+                    }
+                    // Movsx src can't be immediate and dst must be a register
+                    Instruction::Movsx(src, dst) if !matches!(dst, Operand::Reg(_)) || matches!(src, Operand::Imm(_)) =>
+                    {
+                        f.instructions
+                            .push(Instruction::Mov(assembly::AssemblyType::Longword, src, Operand::Reg(Reg::R10)));
+                        f.instructions
+                            .push(Instruction::Movsx(Operand::Reg(Reg::R10), Operand::Reg(Reg::R11)));
+                        f.instructions
+                            .push(Instruction::Mov(assembly::AssemblyType::Quadword, Operand::Reg(Reg::R11), dst));
+                    }
+                    // Add, Sub, Mul, And, Or, Xor, operands can't have immediates larger than a signed int
+                    Instruction::Binary(op, ty, src, dst)
+                        if (op == assembly::BinaryOp::Add
+                            || op == assembly::BinaryOp::Sub
+                            || op == assembly::BinaryOp::Mul
+                            || op == assembly::BinaryOp::And
+                            || op == assembly::BinaryOp::Xor
+                            || op == assembly::BinaryOp::Or
+                        )
+                            && imm_too_large(&src) =>
+                    {
+                        f.instructions
+                            .push(Instruction::Mov(ty, src, Operand::Reg(Reg::R10)));
+                        f.instructions
+                            .push(Instruction::Binary(op, ty, Operand::Reg(Reg::R10), dst));
+                    }
+                    // Pushq, operand can't have immediate larger than a signed int
+                    Instruction::Push(src) if imm_too_large(&src) =>
+                    {
+                        f.instructions
+                            .push(Instruction::Mov(assembly::AssemblyType::Quadword, src, Operand::Reg(Reg::R10)));
+                        f.instructions
+                            .push(Instruction::Push(Operand::Reg(Reg::R10)));
                     }
                     i => f.instructions.push(i),
                 }
             }
         }
+    }
+
+    fn make_assembly_symbols(&mut self) {
+        let mut assembly_symbols = HashMap::new();
+        for s in self.context.symbols.iter() {
+            let entry = match s.1.attr {
+                symbols::SymbolAttr::VarLocal => {
+                    let ty = self.type_assembly_type(&s.1.symbol_type);
+                    symbols::AssemblySymbolEntry::Obj { ty, is_static: false }
+                }
+                symbols::SymbolAttr::VarStatic { initial_value:_, global:_ } => {
+                    let ty = self.type_assembly_type(&s.1.symbol_type);
+                    symbols::AssemblySymbolEntry::Obj { ty, is_static: true }
+                }
+                symbols::SymbolAttr::Fn { defined, global:_ }=> {
+                    symbols::AssemblySymbolEntry::Fn { defined }
+                }
+            };
+            assembly_symbols.insert(s.0.clone(), entry);
+        }
+        self.context.assembly_symbols = assembly_symbols;
     }
 }

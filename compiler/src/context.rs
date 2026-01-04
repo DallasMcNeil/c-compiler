@@ -52,7 +52,8 @@ pub struct Context {
     pub source_code: String,
     pub line_starts: Vec<u32>,
     // Translation unit information
-    pub symbols: HashMap<String, crate::semantic_analysis::type_checking::SymbolEntry>,
+    pub symbols: HashMap<String, crate::symbols::SymbolEntry>,
+    pub assembly_symbols: HashMap<String, crate::symbols::AssemblySymbolEntry>,
     // Other
     pub unique_counter: AtomicUsize,
 }
@@ -82,6 +83,7 @@ impl Context {
             source_code: source,
             line_starts,
             symbols: HashMap::new(),
+            assembly_symbols: HashMap::new(),
             unique_counter: AtomicUsize::new(0),
         })
     }

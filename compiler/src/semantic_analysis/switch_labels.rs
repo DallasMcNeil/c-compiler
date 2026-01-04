@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
-use crate::ast;
+use crate::{ast, symbols};
 use crate::context::Context;
+use crate::semantic_analysis::type_checking;
+use crate::types::Type;
 
 pub fn validate(context: &Context, mut ast: ast::Program) -> ast::Program {
     let mut generator = AnalysisState {
@@ -16,7 +18,8 @@ pub fn validate(context: &Context, mut ast: ast::Program) -> ast::Program {
 
 struct SwitchEntry {
     label: String,
-    cases: HashMap<Option<i32>, String>,
+    ty: Type,
+    cases: HashMap<Option<ast::Const>, String>,
 }
 
 struct AnalysisState<'a> {
@@ -25,10 +28,11 @@ struct AnalysisState<'a> {
 }
 
 impl<'a> AnalysisState<'a> {
-    fn push_switch(&mut self) {
+    fn push_switch(&mut self, ty: Type) {
         let label = self.make_label("SWITCH");
         let switch = SwitchEntry {
             label,
+            ty,
             cases: HashMap::new(),
         };
         self.switches.push(switch);
@@ -38,11 +42,20 @@ impl<'a> AnalysisState<'a> {
         self.switches.pop().unwrap()
     }
 
-    fn add_switch_entry(&mut self, case: Option<i32>) -> String {
+    fn add_switch_entry(&mut self, case: Option<ast::Const>) -> String {
         if let Some(e) = self.switches.last_mut() {
-            let case_label = match case {
-                Some(i) => format!("{}.{}", e.label, i),
-                None => format!("{}.default", e.label),
+            let (case, case_label) = match case {
+                Some(i) => {
+                    let case = symbols::const_to_other_const(&e.ty, &i);
+                    let label = match case {
+                        ast::Const::Int(i) => format!("{}.{}{}", e.label, if i < 0 {"n"} else {""}, i.abs()),
+                        ast::Const::Long(i) => format!("{}.{}{}", e.label, if i < 0 {"n"} else {""}, i.abs()),
+                    };
+                    (Some(case), label) 
+                }
+                None => {
+                    (None, format!("{}.default", e.label))
+                }
             };
             if e.cases.insert(case, case_label.clone()).is_some() {
                 self.context
@@ -110,12 +123,16 @@ impl<'a> AnalysisState<'a> {
                 *label = self.add_switch_entry(None);
                 self.resolve_stmt(stmt);
             }
-            ast::Stmt::CaseLabel(label, i, stmt) => {
-                *label = self.add_switch_entry(Some(*i));
-                self.resolve_stmt(stmt);
+            ast::Stmt::CaseLabel(label, expr, stmt) => {
+                if let ast::ExprNode::Constant(c) = &mut expr.expr {
+                    *label = self.add_switch_entry(Some(c.clone()));
+                    self.resolve_stmt(stmt);
+                } else {
+                    self.context.report_error_message("Case label must have constant".to_string());
+                }
             }
-            ast::Stmt::Switch(_, stmt, label, cases) => {
-                self.push_switch();
+            ast::Stmt::Switch(expr, stmt, label, cases) => {
+                self.push_switch(expr.ty.clone().unwrap());
                 self.resolve_stmt(stmt);
                 let entry = self.pop_switch();
                 *label = entry.label;
