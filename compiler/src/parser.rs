@@ -181,7 +181,7 @@ impl<'a> ParserState<'a> {
                     self.take_token();
                     storage.push(token)
                 },
-                TokenType::Int | TokenType::Long => {
+                TokenType::Int | TokenType::Long | TokenType::Signed | TokenType::Unsigned => {
                     self.take_token();
                     types.push(token.token_type)
                 }
@@ -216,12 +216,36 @@ impl<'a> ParserState<'a> {
     }
 
     fn parse_type(&mut self, tokens: &[TokenType]) -> CompilerResult<types::Type> {
-        match tokens {
-            [TokenType::Int] => Ok(types::Type::Int),
-            [TokenType::Long, TokenType::Int] |
-            [TokenType::Int, TokenType::Long] |
-            [TokenType::Long] => Ok(types::Type::Long),
-            _ => Err(CompilerError::new_message(format!("Invalid type specifier with {:?}", tokens))),
+        let mut int = false;
+        let mut long = false;
+        let mut signed = false;
+        let mut unsigned = false;
+        for t in tokens {
+            let flag = match t {
+                TokenType::Int => &mut int,
+                TokenType::Long => &mut long,
+                TokenType::Signed => &mut signed,
+                TokenType::Unsigned => &mut unsigned,
+                _ => return Err(CompilerError::new_message(format!("Invalid type specifier with token '{}'", t))),
+            };
+            if *flag {
+                return Err(CompilerError::new_message(format!("Duplicate token {} in type specifier", t)));
+            }
+            *flag = true;
+        }
+
+        if signed && unsigned {
+            return Err(CompilerError::new_message("Type specifier cannot be signed and unsigned".to_string()));
+        }
+        match (int, long, unsigned, signed) {
+            (_, true, false, _) => Ok(types::Type::Long), 
+            (_, true, true, _) => Ok(types::Type::ULong), 
+            (_, false, true, _) => Ok(types::Type::UInt), 
+            (true, false, false, _) => Ok(types::Type::Int), 
+            (false, false, false, true) => Ok(types::Type::Int), 
+            _ => {
+                Err(CompilerError::new_message(format!("Invalid type specifier with {:?}", tokens)))
+            }
         }
     }
 
@@ -542,7 +566,7 @@ impl<'a> ParserState<'a> {
                 let ty = self.parse_type_and_storage(false)?;
                 if let Some(ty) = ty {
                     self.expect_token(TokenType::RightParen)?;
-                    let right = self.parse_factor()?;
+                    let right = self.parse_expr(UNARY_PRECEDENCE)?;
                     Ok(ast::Expr::new(ast::ExprNode::Cast(ty.0, Box::new(right))))
                 } else {
                     let expr = self.parse_expr(0)?;
@@ -554,11 +578,7 @@ impl<'a> ParserState<'a> {
                 let id = self.context.token_string(token).to_string();
                 Ok(ast::Expr::new(ast::ExprNode::Var(id)))
             }
-            TokenType::IntConstant => {
-                let val = self.parse_constant(token)?; 
-                Ok(ast::Expr::new(ast::ExprNode::Constant(val)))
-            }
-            TokenType::LongConstant => {
+            TokenType::IntConstant | TokenType::LongConstant | TokenType::UnsignedIntConstant | TokenType::UnsignedLongConstant => {
                 let val = self.parse_constant(token)?; 
                 Ok(ast::Expr::new(ast::ExprNode::Constant(val)))
             }
@@ -578,17 +598,33 @@ impl<'a> ParserState<'a> {
                 let int_str = self.context.token_string(token);
                 &int_str[0..(int_str.len()-1)]
             }
+            TokenType::UnsignedIntConstant => {
+                let int_str = self.context.token_string(token);
+                &int_str[0..(int_str.len()-1)]
+            }
+            TokenType::UnsignedLongConstant => {
+                let int_str = self.context.token_string(token);
+                &int_str[0..(int_str.len()-2)]
+            }
             _ => unreachable!()
         };
         
-        let int:i64 = int_str.parse().map_err(|e| {
+        let int:u64 = int_str.parse().map_err(|e| {
             CompilerError::new_diagnostic(format!("Invalid int, {}", e), token)
         })?;
 
-        if int <= i32::MAX as i64 && token.token_type == TokenType::IntConstant {
-            Ok(ast::Const::Int(int as i32))
+        if matches!(token.token_type, TokenType::IntConstant | TokenType::LongConstant) {
+            if int <= i32::MAX as u64 && token.token_type == TokenType::IntConstant {
+                Ok(ast::Const::Int(int as i32))
+            } else {
+                Ok(ast::Const::Long(int as i64))
+            }
         } else {
-            Ok(ast::Const::Long(int))
+            if int <= u32::MAX as u64 && token.token_type == TokenType::UnsignedIntConstant {
+                Ok(ast::Const::UInt(int as u32))
+            } else {
+                Ok(ast::Const::ULong(int))
+            }
         }
     }
 }

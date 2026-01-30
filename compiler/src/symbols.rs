@@ -27,28 +27,38 @@ pub enum InitialValue {
 pub enum StaticInit {
     Int(i32),
     Long(i64),
+    UInt(u32),
+    ULong(u64),
 }
 
 pub fn const_to_static_init(ty: Type, value: &ast::Const) -> StaticInit {
-    let value = match value {
-        ast::Const::Int(v) => *v as i64,
-        ast::Const::Long(v) => *v
+    let value:u128 = match value {
+        ast::Const::Int(v) => *v as u128,
+        ast::Const::Long(v) => *v as u128,
+        ast::Const::UInt(v) => *v as u128,
+        ast::Const::ULong(v) => *v as u128
     };
     match ty {
-        Type::Int => StaticInit::Int(value as i32), // May be wrong!
-        Type::Long => StaticInit::Long(value),
+        Type::Int => StaticInit::Int(value as i32),
+        Type::Long => StaticInit::Long(value as i64),
+        Type::UInt => StaticInit::UInt(value as u32),
+        Type::ULong => StaticInit::ULong(value as u64),
         Type::Fn(_) => unreachable!()
     }
 }
 
 pub fn const_to_other_const(ty: &Type, value: &ast::Const) -> ast::Const {
-    let value = match value {
-        ast::Const::Int(v) => *v as i64,
-        ast::Const::Long(v) => *v
+    let value:u128 = match value {
+        ast::Const::Int(v) => *v as u128,
+        ast::Const::Long(v) => *v as u128,
+        ast::Const::UInt(v) => *v as u128,
+        ast::Const::ULong(v) => *v as u128
     };
     match ty {
-        Type::Int => ast::Const::Int(value as i32), // May be wrong!
-        Type::Long => ast::Const::Long(value),
+        Type::Int => ast::Const::Int(value as i32),
+        Type::Long => ast::Const::Long(value as i64),
+        Type::UInt => ast::Const::UInt(value as u32),
+        Type::ULong => ast::Const::ULong(value as u64),
         Type::Fn(_) => unreachable!()
     }
 }

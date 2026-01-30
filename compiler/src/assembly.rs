@@ -64,6 +64,8 @@ pub enum BinaryOp {
     Xor,
     Sal,
     Sar,
+    Shl,
+    Shr
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -74,6 +76,10 @@ pub enum ConditionCode {
     GE,
     L,
     LE,
+    A,
+    AE,
+    B,
+    BE,
 }
 
 impl ConditionCode {
@@ -81,10 +87,14 @@ impl ConditionCode {
         match *self {
             Self::E => "e",
             Self::NE => "ne",
-            Self::L => "l",
-            Self::LE => "le",
             Self::G => "g",
             Self::GE => "ge",
+            Self::L => "l",
+            Self::LE => "le",
+            Self::A => "a",
+            Self::AE => "ae",
+            Self::B => "b",
+            Self::BE => "be",
         }
     }
 }
@@ -93,9 +103,11 @@ impl ConditionCode {
 pub enum Instruction {
     Mov(AssemblyType, Operand, Operand),
     Movsx(Operand, Operand),
+    MovZeroExtend(Operand, Operand),
     Unary(UnaryOp, AssemblyType, Operand),
     Binary(BinaryOp, AssemblyType, Operand, Operand),
     Idiv(AssemblyType, Operand),
+    Div(AssemblyType, Operand),
     Cdq(AssemblyType),
     Ret,
     Cmp(AssemblyType, Operand, Operand),
@@ -125,8 +137,11 @@ impl Instruction {
                 BinaryOp::Or => format!("    or{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty)),
                 BinaryOp::Sal => format!("    sal{} {}, {}\n", ty.postfix(), src.emit_byte(), dst.emit(*ty)),
                 BinaryOp::Sar => format!("    sar{} {}, {}\n", ty.postfix(), src.emit_byte(), dst.emit(*ty)),
+                BinaryOp::Shl => format!("    shl{} {}, {}\n", ty.postfix(), src.emit_byte(), dst.emit(*ty)),
+                BinaryOp::Shr => format!("    shr{} {}, {}\n", ty.postfix(), src.emit_byte(), dst.emit(*ty)),
             },
             Self::Idiv(ty, src) => format!("    idiv{} {}\n", ty.postfix(), src.emit(*ty)),
+            Self::Div(ty, src) => format!("    div{} {}\n", ty.postfix(), src.emit(*ty)),
             Self::Ret => "    movq %rbp, %rsp\n    popq %rbp\n    ret\n".to_string(),
             Self::Cdq(ty) => match ty {
                 AssemblyType::Longword => "    cdq\n".to_string(),
@@ -139,6 +154,7 @@ impl Instruction {
             Self::Label(label) => format!(".L{}:\n", &label),
             Self::Push(src) => format!("    pushq {}\n", src.emit_quadword()),
             Self::Call(label) => format!("    call {}\n", &label),
+            Self::MovZeroExtend(_, _) => unreachable!(),
         }
     }
 }
@@ -198,6 +214,8 @@ impl From<tacky::Value> for Operand {
                 match v {
                     ast::Const::Int(i) => Self::Imm(i as i64),
                     ast::Const::Long(i) => Self::Imm(i),
+                    ast::Const::UInt(i) => Self::Imm(i as i64),
+                    ast::Const::ULong(i) => Self::Imm(i as i64),
                 }
             } 
             tacky::Value::Var(v) => Self::Pseudo(v),
@@ -304,6 +322,30 @@ impl Program {
                     output += &format!("    .zero {}\n", v.alignment);
                 }
                 StaticInit::Long(i) => {
+                    output += "    .data\n";
+                    output += &format!("    .align {}\n", v.alignment);
+                    output += &format!("{}:\n", &v.name);
+                    output += &format!("    .quad {}\n", i);
+                }
+                StaticInit::UInt(0) => {
+                    output += "    .bss\n";
+                    output += &format!("    .align {}\n", v.alignment);
+                    output += &format!("{}:\n", &v.name);
+                    output += &format!("    .zero {}\n", v.alignment);
+                }
+                StaticInit::UInt(i) => {
+                    output += "    .data\n";
+                    output += &format!("    .align {}\n", v.alignment);
+                    output += &format!("{}:\n", &v.name);
+                    output += &format!("    .long {}\n", i);
+                }
+                StaticInit::ULong(0) => {
+                    output += "    .bss\n";
+                    output += &format!("    .align {}\n", v.alignment);
+                    output += &format!("{}:\n", &v.name);
+                    output += &format!("    .zero {}\n", v.alignment);
+                }
+                StaticInit::ULong(i) => {
                     output += "    .data\n";
                     output += &format!("    .align {}\n", v.alignment);
                     output += &format!("{}:\n", &v.name);

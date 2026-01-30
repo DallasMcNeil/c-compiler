@@ -37,6 +37,7 @@ pub enum Instruction {
     FnCall(String, Vec<Value>, Value),
     SignExtend(Value, Value),
     Truncate(Value, Value),
+    ZeroExtend(Value, Value),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]

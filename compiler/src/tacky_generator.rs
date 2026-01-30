@@ -41,7 +41,9 @@ impl<'a> TackyGeneratorState<'a> {
         tacky::Value::Constant(match ty {
             Type::Int => ast::Const::Int(1),
             Type::Long => ast::Const::Long(1),
-            _ => unreachable!()
+            Type::UInt => ast::Const::UInt(1),
+            Type::ULong => ast::Const::ULong(1),
+            Type::Fn(_) => unreachable!()
         })
     }
 
@@ -69,7 +71,9 @@ impl<'a> TackyGeneratorState<'a> {
                         let init = match v.1.symbol_type {
                             Type::Int => symbols::StaticInit::Int(0),
                             Type::Long => symbols::StaticInit::Long(0),
-                            _ => unreachable!()
+                            Type::UInt => symbols::StaticInit::UInt(0),
+                            Type::ULong => symbols::StaticInit::ULong(0),
+                            Type::Fn(_) => unreachable!()
                         };
                         Some(tacky::StaticVariable {
                             id: v.0.clone(),
@@ -293,7 +297,7 @@ impl<'a> TackyGeneratorState<'a> {
                                 tacky::Value::Var(v.clone()),
                                 tacky::Value::Var(v.clone()),
                                 Self::one_const(expr.ty.as_ref().unwrap()),
-                            ));;
+                            ));
                             tacky::Value::Var(v.clone())
                         }
                         ast::UnaryOp::DecrementPre => {
@@ -457,14 +461,19 @@ impl<'a> TackyGeneratorState<'a> {
             }
             ast::ExprNode::Cast(ty, expr) => {
                 let result = self.generate_expr(expr);
-                if expr.ty.as_ref().unwrap() == ty {
+                let inner_ty = expr.ty.as_ref().unwrap();
+                if inner_ty == ty {
                     return result; 
                 }
                 let dst = self.make_temporary(ty.clone());
-                if ty == &Type::Long {
+                if ty.size() == inner_ty.size() {
+                    self.emit_instruction(tacky::Instruction::Copy(result, dst.clone()));
+                } else if ty.size() < inner_ty.size() {
+                    self.emit_instruction(tacky::Instruction::Truncate(result, dst.clone()));
+                } else if inner_ty.signed() {
                     self.emit_instruction(tacky::Instruction::SignExtend(result, dst.clone()));
                 } else {
-                    self.emit_instruction(tacky::Instruction::Truncate(result, dst.clone()));
+                    self.emit_instruction(tacky::Instruction::ZeroExtend(result, dst.clone()));
                 }
                 dst
             }

@@ -42,6 +42,12 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                     "long" => {
                         add_token(start, end - start, TokenType::Long);
                     }
+                    "unsigned" => {
+                        add_token(start, end - start, TokenType::Unsigned);
+                    }
+                    "signed" => {
+                        add_token(start, end - start, TokenType::Signed);
+                    }
                     "void" => {
                         add_token(start, end - start, TokenType::Void);
                     }
@@ -102,9 +108,18 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                 }
                 
                 let mut is_long = false;
-                if peek(0).is_some_and(|c| c == b'L' || c == b'l') {
-                    is_long = true;
-                    consume();
+                let mut is_unsigned = false;
+                loop {
+                    if !is_long && peek(0).is_some_and(|c| c == b'L' || c == b'l') {
+                        is_long = true;
+                        consume();
+                        continue
+                    } else if !is_unsigned && peek(0).is_some_and(|c| c == b'U' || c == b'u') {
+                        is_unsigned = true;
+                        consume();
+                        continue
+                    }
+                    break;
                 }
 
                 // Check for alphanumeric after, which would make this an invalid identifier
@@ -121,11 +136,13 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                     consume_n(len);
                 } else {
                     let end = pos.get();
-                    if is_long {
-                        add_token(start, end - start, TokenType::LongConstant)
-                    } else {
-                        add_token(start, end - start, TokenType::IntConstant)
-                    }
+                    let ty = match (is_unsigned, is_long) {
+                        (false, false) => TokenType::IntConstant,
+                        (true, false) => TokenType::UnsignedIntConstant,
+                        (false, true) => TokenType::LongConstant,
+                        (true, true) => TokenType::UnsignedLongConstant,
+                    };
+                    add_token(start, end - start, ty)
                 }
             }
             // Whitespace

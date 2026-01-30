@@ -372,6 +372,14 @@ impl<'a> AnalysisState<'a> {
     fn common_type(ty_1:Type, ty_2: Type) -> Type {
         if ty_1 == ty_2 {
             ty_1
+        } else if ty_1.size() == ty_2.size() {
+            if ty_1.signed() {
+                ty_2
+            } else {
+                ty_1
+            }
+        } else if ty_1.size() > ty_2.size() {
+            ty_1
         } else {
             Type::Long
         }
@@ -389,7 +397,9 @@ impl<'a> AnalysisState<'a> {
             ast::ExprNode::Constant(v) => {
                 let ty = match v {
                     ast::Const::Int(_) => Type::Int,
-                    ast::Const::Long(_) => Type::Long
+                    ast::Const::Long(_) => Type::Long,
+                    ast::Const::UInt(_) => Type::UInt,
+                    ast::Const::ULong(_) => Type::ULong,
                 };
                 ast::Expr::new_ty(ast::ExprNode::Constant(v), ty)
             }
@@ -418,7 +428,11 @@ impl<'a> AnalysisState<'a> {
                     } else {
                         unreachable!()
                     };
-                    let common_ty = Self::common_type(left.ty.clone().unwrap(), right.ty.clone().unwrap()); 
+                    let mut common_ty = Self::common_type(left.ty.clone().unwrap(), right.ty.clone().unwrap()); 
+                    if op == ast::AssignmentOp::ShiftLeft || op == ast::AssignmentOp::ShiftRight {
+                        // If shift, our type is the assignee
+                        common_ty = left.ty.clone().unwrap();
+                    } 
                     let left = Self::convert_to(left, common_ty.clone());
                     let right = Self::convert_to(right, common_ty.clone());
                     let binary = ast::Expr::new_ty(ast::ExprNode::Binary(op.into(), Box::new(left), Box::new(right)), common_ty);

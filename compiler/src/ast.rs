@@ -103,7 +103,9 @@ impl Expr {
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 pub enum Const {
     Int(i32),
+    UInt(u32),
     Long(i64),
+    ULong(u64),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]

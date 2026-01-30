@@ -50,6 +50,8 @@ impl<'a> AnalysisState<'a> {
                     let label = match case {
                         ast::Const::Int(i) => format!("{}.{}{}", e.label, if i < 0 {"n"} else {""}, i.abs()),
                         ast::Const::Long(i) => format!("{}.{}{}", e.label, if i < 0 {"n"} else {""}, i.abs()),
+                        ast::Const::UInt(i) => format!("{}.{}", e.label, i),
+                        ast::Const::ULong(i) => format!("{}.{}", e.label, i),
                     };
                     (Some(case), label) 
                 }
