@@ -28,6 +28,9 @@ struct Args {
     /// Compile to object file
     #[arg(short = 'c')]
     object: bool,
+    /// Libraries to link
+    #[arg(short)]
+    libs: Vec<String>,
     /// Source C file to compile
     source: PathBuf,
 }
@@ -101,11 +104,16 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     } else if args.object {
         let object_file = source_file.with_extension("o");
-        let status = std::process::Command::new("gcc")
+        let mut process = std::process::Command::new("gcc");
+        process
             .arg("-c")
             .arg(&assembly_file)
             .arg("-o")
-            .arg(&object_file)
+            .arg(&object_file);
+        for l in args.libs {
+            process.arg(format!("-l{l}"));
+        }
+        let status = process
             .spawn()
             .expect("Could not execute assembler/linker")
             .wait()

@@ -372,6 +372,8 @@ impl<'a> AnalysisState<'a> {
     fn common_type(ty_1:Type, ty_2: Type) -> Type {
         if ty_1 == ty_2 {
             ty_1
+        } else if ty_1 == Type::Double || ty_2 == Type::Double {
+            Type::Double
         } else if ty_1.size() == ty_2.size() {
             if ty_1.signed() {
                 ty_2
@@ -400,6 +402,7 @@ impl<'a> AnalysisState<'a> {
                     ast::Const::Long(_) => Type::Long,
                     ast::Const::UInt(_) => Type::UInt,
                     ast::Const::ULong(_) => Type::ULong,
+                    ast::Const::Double(_) => Type::Double,
                 };
                 ast::Expr::new_ty(ast::ExprNode::Constant(v), ty)
             }
@@ -413,6 +416,12 @@ impl<'a> AnalysisState<'a> {
             ast::ExprNode::Assignment(op, left, right) => {
                 let left = self.resolve_expr(*left);
                 let right = self.resolve_expr(*right);
+
+                if matches!(op, ast::AssignmentOp::Remainder | ast::AssignmentOp::BitAnd | ast::AssignmentOp::BitOr | ast::AssignmentOp::ShiftLeft | ast::AssignmentOp::ShiftRight | ast::AssignmentOp::Xor) && (left.ty.as_ref().unwrap() == &Type::Double || right.ty.as_ref().unwrap() == &Type::Double) {
+                    self.context.report_error_message(
+                        "Cannot use assignment operator with double values".to_string(),
+                    );
+                }
                 let ty = left.ty.clone().unwrap();
                 if left.ty == right.ty {
                     ast::Expr::new_ty(ast::ExprNode::Assignment(op, Box::new(left), Box::new(right)), ty)
@@ -444,6 +453,12 @@ impl<'a> AnalysisState<'a> {
                 // TODO: Shift types and others may be different
                 let left = self.resolve_expr(*left);
                 let right = self.resolve_expr(*right);
+
+                if matches!(op, ast::BinaryOp::Remainder | ast::BinaryOp::BitAnd | ast::BinaryOp::BitOr | ast::BinaryOp::ShiftLeft | ast::BinaryOp::ShiftRight | ast::BinaryOp::Xor) && (left.ty.as_ref().unwrap() == &Type::Double || right.ty.as_ref().unwrap() == &Type::Double) {
+                    self.context.report_error_message(
+                        "Cannot use operator with double values".to_string(),
+                    );
+                }
                 if matches!(op, ast::BinaryOp::And | ast::BinaryOp::Or) {
                     return ast::Expr::new_ty(ast::ExprNode::Binary(op, Box::new(left), Box::new(right)), Type::Int);
                 } else if matches!(op, ast::BinaryOp::ShiftLeft | ast::BinaryOp::ShiftRight) {
@@ -463,6 +478,11 @@ impl<'a> AnalysisState<'a> {
             }
             ast::ExprNode::Unary(op, src) => {
                 let src = self.resolve_expr(*src);
+                if op == ast::UnaryOp::Complement && src.ty.as_ref().unwrap() == &Type::Double {
+                    self.context.report_error_message(
+                        "Cannot use complement operator on double value".to_string(),
+                    );
+                }
                 let ty = match op {
                     ast::UnaryOp::Not => Type::Int,
                     _ => src.ty.clone().unwrap()

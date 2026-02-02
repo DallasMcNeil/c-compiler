@@ -4,13 +4,14 @@ use crate::context::Context;
 use crate::symbols::StaticInit;
 use crate::{ast, tacky};
 
-#[derive(Debug, PartialEq, Eq, Clone)]
+#[derive(Debug, PartialEq, Clone)]
 pub struct Program {
     pub fns: Vec<FnDef>,
-    pub vars: Vec<StackVar>,
+    pub vars: Vec<StaticVar>,
+    pub consts: Vec<StaticConst>,
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
+#[derive(Debug, PartialEq, Clone)]
 pub struct FnDef {
     pub name: String,
     pub instructions: Vec<Instruction>,
@@ -18,10 +19,17 @@ pub struct FnDef {
     pub global: bool,
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
-pub struct StackVar {
+#[derive(Debug, PartialEq, Clone)]
+pub struct StaticVar {
     pub name: String,
     pub global: bool,
+    pub init: StaticInit,
+    pub alignment: i32,
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub struct StaticConst {
+    pub name: String,
     pub init: StaticInit,
     pub alignment: i32,
 }
@@ -30,6 +38,7 @@ pub struct StackVar {
 pub enum AssemblyType {
     Longword,
     Quadword,
+    Double,
 }
 
 impl AssemblyType {
@@ -37,6 +46,7 @@ impl AssemblyType {
         match self {
             AssemblyType::Longword => 4,
             AssemblyType::Quadword => 8,
+            AssemblyType::Double => 8,
         }
     }
 
@@ -44,6 +54,7 @@ impl AssemblyType {
         match self {
             AssemblyType::Longword => "l",
             AssemblyType::Quadword => "q",
+            AssemblyType::Double => "q",
         }
     }
 }
@@ -65,7 +76,8 @@ pub enum BinaryOp {
     Sal,
     Sar,
     Shl,
-    Shr
+    Shr,
+    DivDouble,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -117,6 +129,8 @@ pub enum Instruction {
     Label(String),
     Push(Operand),
     Call(String),
+    Cvttsd2si(AssemblyType, Operand, Operand),
+    Cvtsi2sd(AssemblyType, Operand, Operand),
 }
 
 impl Instruction {
@@ -173,6 +187,7 @@ impl Operand {
         match ty {
             AssemblyType::Longword => self.emit_longword(),
             AssemblyType::Quadword => self.emit_quadword(),
+            AssemblyType::Double => self.emit_quadword(),
         }
     }
 
@@ -216,6 +231,7 @@ impl From<tacky::Value> for Operand {
                     ast::Const::Long(i) => Self::Imm(i),
                     ast::Const::UInt(i) => Self::Imm(i as i64),
                     ast::Const::ULong(i) => Self::Imm(i as i64),
+                    ast::Const::Double(f) => todo!(),
                 }
             } 
             tacky::Value::Var(v) => Self::Pseudo(v),
@@ -236,6 +252,16 @@ pub enum Reg {
     R11,
     SP,
 
+    XMM0,
+    XMM1,
+    XMM2,
+    XMM3,
+    XMM4,
+    XMM5,
+    XMM6,
+    XMM7,
+    XMM14,
+    XMM15,
 }
 
 impl Reg {
@@ -243,6 +269,7 @@ impl Reg {
         match ty {
             AssemblyType::Longword => self.emit_longword(),
             AssemblyType::Quadword => self.emit_quadword(),
+            AssemblyType::Double => self.emit_quadword(),
         }
     }
 
@@ -258,6 +285,16 @@ impl Reg {
             Self::R10 => "%r10".to_string(),
             Self::R11 => "%r11".to_string(),
             Self::SP => "%rsp".to_string(),
+            Self::XMM0 => "%xmm0".to_string(),
+            Self::XMM1 => "%xmm1".to_string(),
+            Self::XMM2 => "%xmm2".to_string(),
+            Self::XMM3 => "%xmm3".to_string(),
+            Self::XMM4 => "%xmm4".to_string(),
+            Self::XMM5 => "%xmm5".to_string(),
+            Self::XMM6 => "%xmm6".to_string(),
+            Self::XMM7 => "%xmm7".to_string(),
+            Self::XMM14 => "%xmm14".to_string(),
+            Self::XMM15 => "%xmm15".to_string(),
         }
     }
 
@@ -273,6 +310,16 @@ impl Reg {
             Self::R10 => "%r10d".to_string(),
             Self::R11 => "%r11d".to_string(),
             Self::SP => "%esp".to_string(),
+            Self::XMM0 => "%xmm0".to_string(),
+            Self::XMM1 => "%xmm1".to_string(),
+            Self::XMM2 => "%xmm2".to_string(),
+            Self::XMM3 => "%xmm3".to_string(),
+            Self::XMM4 => "%xmm4".to_string(),
+            Self::XMM5 => "%xmm5".to_string(),
+            Self::XMM6 => "%xmm6".to_string(),
+            Self::XMM7 => "%xmm7".to_string(),
+            Self::XMM14 => "%xmm14".to_string(),
+            Self::XMM15 => "%xmm15".to_string(),
         }
     }
 
@@ -288,6 +335,16 @@ impl Reg {
             Self::R10 => "%r10b".to_string(),
             Self::R11 => "%r11b".to_string(),
             Self::SP => "%spb".to_string(),
+            Self::XMM0 => "%xmm0".to_string(),
+            Self::XMM1 => "%xmm1".to_string(),
+            Self::XMM2 => "%xmm2".to_string(),
+            Self::XMM3 => "%xmm3".to_string(),
+            Self::XMM4 => "%xmm4".to_string(),
+            Self::XMM5 => "%xmm5".to_string(),
+            Self::XMM6 => "%xmm6".to_string(),
+            Self::XMM7 => "%xmm7".to_string(),
+            Self::XMM14 => "%xmm14".to_string(),
+            Self::XMM15 => "%xmm15".to_string(),
         }
     }
 }
@@ -350,6 +407,13 @@ impl Program {
                     output += &format!("    .align {}\n", v.alignment);
                     output += &format!("{}:\n", &v.name);
                     output += &format!("    .quad {}\n", i);
+                }
+                StaticInit::Double(i) => {
+                    todo!();
+                    // output += "    .data\n";
+                    // output += &format!("    .align {}\n", v.alignment);
+                    // output += &format!("{}:\n", &v.name);
+                    // output += &format!("    .quad {}\n", i);
                 }
             }
         }

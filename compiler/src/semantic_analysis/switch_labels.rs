@@ -19,7 +19,7 @@ pub fn validate(context: &Context, mut ast: ast::Program) -> ast::Program {
 struct SwitchEntry {
     label: String,
     ty: Type,
-    cases: HashMap<Option<ast::Const>, String>,
+    cases: HashMap<Option<ast::SwitchConst>, String>,
 }
 
 struct AnalysisState<'a> {
@@ -46,14 +46,19 @@ impl<'a> AnalysisState<'a> {
         if let Some(e) = self.switches.last_mut() {
             let (case, case_label) = match case {
                 Some(i) => {
+                    if matches!(i, ast::Const::Double(_)) {
+                        self.context
+                            .report_error_message("Cannot use double as switch case label".to_string());
+                    }
                     let case = symbols::const_to_other_const(&e.ty, &i);
                     let label = match case {
                         ast::Const::Int(i) => format!("{}.{}{}", e.label, if i < 0 {"n"} else {""}, i.abs()),
                         ast::Const::Long(i) => format!("{}.{}{}", e.label, if i < 0 {"n"} else {""}, i.abs()),
                         ast::Const::UInt(i) => format!("{}.{}", e.label, i),
                         ast::Const::ULong(i) => format!("{}.{}", e.label, i),
+                        ast::Const::Double(_) => unreachable!(),
                     };
-                    (Some(case), label) 
+                    (Some(case.into()), label) 
                 }
                 None => {
                     (None, format!("{}.default", e.label))

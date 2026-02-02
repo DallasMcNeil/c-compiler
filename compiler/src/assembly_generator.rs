@@ -8,16 +8,18 @@ use crate::{symbols, types};
 use crate::{assembly, context::Context, tacky};
 
 pub fn generate(context: &mut Context, tacky: tacky::Program) -> assembly::Program {
-    let mut state = AssemblyGeneratorState { context };
+    let mut state = AssemblyGeneratorState { context, consts: vec![] };
     state.generate(tacky)
 }
 
 struct AssemblyGeneratorState<'a> {
     context: &'a mut Context,
+    consts: Vec<assembly::StaticConst>,
 }
 
 impl<'a> AssemblyGeneratorState<'a> {
     const ARG_REGISTERS: [Reg; 6] = [Reg::DI, Reg::SI, Reg::DX, Reg::CX, Reg::R8, Reg::R9];
+    const SSE_ARG_REGISTERS: [Reg; 8] = [Reg::XMM0, Reg::XMM1, Reg::XMM2, Reg::XMM3, Reg::XMM4, Reg::XMM5, Reg::XMM6, Reg::XMM7 ];
 
     fn generate(&mut self, tacky: tacky::Program) -> assembly::Program {
         let mut program = self.generate_program(tacky);
@@ -46,6 +48,7 @@ impl<'a> AssemblyGeneratorState<'a> {
                     crate::ast::Const::Long(_) => types::Type::Long,
                     crate::ast::Const::UInt(_) => types::Type::UInt,
                     crate::ast::Const::ULong(_) => types::Type::ULong,
+                    crate::ast::Const::Double(_) => types::Type::Double,
                 }
             }
         }
@@ -60,6 +63,7 @@ impl<'a> AssemblyGeneratorState<'a> {
                 match c {
                     crate::ast::Const::Int(_) | crate::ast::Const::UInt(_) => assembly::AssemblyType::Longword,
                     crate::ast::Const::Long(_) | crate::ast::Const::ULong(_) => assembly::AssemblyType::Quadword,
+                    crate::ast::Const::Double(_) => todo!()
                 }
             }
         }
@@ -74,6 +78,7 @@ impl<'a> AssemblyGeneratorState<'a> {
         match ty {
             types::Type::Int | types::Type::UInt => assembly::AssemblyType::Longword,
             types::Type::Long | types::Type::ULong => assembly::AssemblyType::Quadword,
+            types::Type::Double => todo!(),
             types::Type::Fn(_) => unreachable!()
         }
     }
@@ -81,7 +86,7 @@ impl<'a> AssemblyGeneratorState<'a> {
     fn generate_program(&self, tacky: tacky::Program) -> assembly::Program {
         let fns = tacky.fns.into_iter().map(|f| self.generate_fn(f)).collect();
         let vars = tacky.vars.into_iter().map(|v|
-            assembly::StackVar {
+            assembly::StaticVar {
                 name: v.id,
                 global: v.global,
                 init: v.init,
@@ -358,6 +363,18 @@ impl<'a> AssemblyGeneratorState<'a> {
                 }
                 tacky::Instruction::ZeroExtend(src, dst) => {
                     instructions.push(Instruction::MovZeroExtend(src.into(), dst.into()))
+                }
+                tacky::Instruction::DoubleToInt(src, dst) => {
+                    todo!()
+                }
+                tacky::Instruction::DoubleToUInt(src, dst) => {
+                    todo!()
+                }
+                tacky::Instruction::IntToDouble(src, dst) => {
+                    todo!()
+                }
+                tacky::Instruction::UIntToDouble(src, dst) => {
+                    todo!()
                 }
             }
         }

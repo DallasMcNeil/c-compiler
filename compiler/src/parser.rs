@@ -181,7 +181,7 @@ impl<'a> ParserState<'a> {
                     self.take_token();
                     storage.push(token)
                 },
-                TokenType::Int | TokenType::Long | TokenType::Signed | TokenType::Unsigned => {
+                TokenType::Int | TokenType::Long | TokenType::Signed | TokenType::Unsigned | TokenType::Double => {
                     self.take_token();
                     types.push(token.token_type)
                 }
@@ -216,6 +216,9 @@ impl<'a> ParserState<'a> {
     }
 
     fn parse_type(&mut self, tokens: &[TokenType]) -> CompilerResult<types::Type> {
+        if tokens == &[TokenType::Double] {
+            return Ok(types::Type::Double);
+        }
         let mut int = false;
         let mut long = false;
         let mut signed = false;
@@ -578,7 +581,7 @@ impl<'a> ParserState<'a> {
                 let id = self.context.token_string(token).to_string();
                 Ok(ast::Expr::new(ast::ExprNode::Var(id)))
             }
-            TokenType::IntConstant | TokenType::LongConstant | TokenType::UnsignedIntConstant | TokenType::UnsignedLongConstant => {
+            TokenType::IntConstant | TokenType::LongConstant | TokenType::UnsignedIntConstant | TokenType::UnsignedLongConstant | TokenType::DoubleConstant => {
                 let val = self.parse_constant(token)?; 
                 Ok(ast::Expr::new(ast::ExprNode::Constant(val)))
             }
@@ -590,6 +593,14 @@ impl<'a> ParserState<'a> {
     }
 
     fn parse_constant(&mut self, token: Token) -> CompilerResult<ast::Const> {
+        if token.token_type == TokenType::DoubleConstant {
+            let float_str = self.context.token_string(token);
+            let float:f64 = float_str.parse().map_err(|e| {
+                CompilerError::new_diagnostic(format!("Invalid double, {}", e), token)
+            })?;
+            return Ok(ast::Const::Double(float));
+        }
+
         let int_str = match token.token_type {
             TokenType::IntConstant => {
                 self.context.token_string(token)

@@ -1,13 +1,13 @@
 use crate::{ast, semantic_analysis::type_checking, types::Type};
 use crate::symbols;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct Program {
     pub fns: Vec<FnDef>,
     pub vars: Vec<StaticVariable>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct StaticVariable {
     pub id: String,
     pub global: bool,
@@ -15,7 +15,7 @@ pub struct StaticVariable {
     pub init: symbols::StaticInit,   
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct FnDef {
     pub id: String,
     pub global: bool,
@@ -24,7 +24,7 @@ pub struct FnDef {
 }
 
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Instruction {
     Unary(UnaryOp, Value, Value),
     Binary(BinaryOp, Value, Value, Value),
@@ -38,6 +38,10 @@ pub enum Instruction {
     SignExtend(Value, Value),
     Truncate(Value, Value),
     ZeroExtend(Value, Value),
+    DoubleToInt(Value, Value),
+    DoubleToUInt(Value, Value),
+    IntToDouble(Value, Value),
+    UIntToDouble(Value, Value),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -120,7 +124,7 @@ impl From<ast::BinaryOp> for BinaryOp {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum Value {
     Constant(ast::Const),
     Var(String),

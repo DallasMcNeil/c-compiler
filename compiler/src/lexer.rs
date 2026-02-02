@@ -23,6 +23,44 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
         tokens.push(token);
     };
 
+    // Utilities
+    let consume_scientific_notation = |start: usize| -> bool {
+        if peek(0).is_some_and(|c| c == b'E' || c == b'e') {
+            consume();
+            if peek(0).is_some_and(|c| c == b'-' || c == b'+') {
+                consume();
+            }
+            if peek(0).is_some_and(|c| c.is_ascii_digit()) {
+                consume();
+                while peek(0).is_some_and(|c| c.is_ascii_digit()) {
+                    consume();
+                }
+                // Check for trailing characters
+                if peek(0).is_some_and(|c| c.is_ascii_alphabetic() || c == b'.' || c == b'_') {
+                    let mut len: usize = 1;
+                    while peek(len).is_some_and(|c| c.is_ascii_alphanumeric() || c == b'_') {
+                        len += 1;
+                    }
+                    context.report_error_diagnostic(
+                        "Invalid identifier".to_string(),
+                        start,
+                        (pos.get() - start) + len,
+                    );
+                    consume_n(len);
+                } else {
+                    return true;
+                }
+            } else {
+                context.report_error_diagnostic(
+                    "Invalid double constant".to_string(),
+                    start,
+                    pos.get() - start,
+                );
+            }
+        }
+        false
+    };
+
     while let Some(c) = peek(0) {
         match c {
             // Alpha or underscore start
@@ -47,6 +85,9 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                     }
                     "signed" => {
                         add_token(start, end - start, TokenType::Signed);
+                    }
+                    "double" => {
+                        add_token(start, end - start, TokenType::Double);
                     }
                     "void" => {
                         add_token(start, end - start, TokenType::Void);
@@ -106,44 +147,88 @@ pub fn tokenize(context: &Context) -> Vec<Token> {
                 while peek(0).is_some_and(|c| c.is_ascii_digit()) {
                     consume();
                 }
-                
-                let mut is_long = false;
-                let mut is_unsigned = false;
-                loop {
-                    if !is_long && peek(0).is_some_and(|c| c == b'L' || c == b'l') {
-                        is_long = true;
-                        consume();
-                        continue
-                    } else if !is_unsigned && peek(0).is_some_and(|c| c == b'U' || c == b'u') {
-                        is_unsigned = true;
-                        consume();
-                        continue
-                    }
-                    break;
+
+                if consume_scientific_notation(start) {
+                    add_token(start, pos.get() - start, TokenType::DoubleConstant);
+                    continue;
                 }
 
-                // Check for alphanumeric after, which would make this an invalid identifier
-                if peek(0).is_some_and(|c| c.is_ascii_alphabetic()) {
-                    let mut len: usize = 1;
-                    while peek(len).is_some_and(|c| c.is_ascii_alphanumeric()) {
-                        len += 1;
+                if peek(0).is_some_and(|c| c == b'.') {
+                    // Double
+                    consume();
+
+                    // Consume any digits
+                    while peek(0).is_some_and(|c| c.is_ascii_digit()) {
+                        consume();
                     }
-                    context.report_error_diagnostic(
-                        "Invalid identifier".to_string(),
-                        start,
-                        (pos.get() - start) + len,
-                    );
-                    consume_n(len);
+
+                    consume_scientific_notation(start);
+                    if peek(0).is_some_and(|c| c.is_ascii_alphabetic() || c == b'.' || c == b'_') {
+                        let mut len: usize = 1;
+                        while peek(len).is_some_and(|c| c.is_ascii_alphanumeric() || c == b'_') {
+                            len += 1;
+                        }
+                        context.report_error_diagnostic(
+                            "Invalid identifier".to_string(),
+                            start,
+                            (pos.get() - start) + len,
+                        );
+                        consume_n(len);
+                    } else {
+                        add_token(start, pos.get() - start, TokenType::DoubleConstant);
+                    }
                 } else {
-                    let end = pos.get();
-                    let ty = match (is_unsigned, is_long) {
-                        (false, false) => TokenType::IntConstant,
-                        (true, false) => TokenType::UnsignedIntConstant,
-                        (false, true) => TokenType::LongConstant,
-                        (true, true) => TokenType::UnsignedLongConstant,
-                    };
-                    add_token(start, end - start, ty)
+                    // Integer
+                    let mut is_long = false;
+                    let mut is_unsigned = false;
+                    loop {
+                        if !is_long && peek(0).is_some_and(|c| c == b'L' || c == b'l') {
+                            is_long = true;
+                            consume();
+                            continue
+                        } else if !is_unsigned && peek(0).is_some_and(|c| c == b'U' || c == b'u') {
+                            is_unsigned = true;
+                            consume();
+                            continue
+                        }
+                        break;
+                    }
+
+                    // Check for alphanumeric after, which would make this an invalid identifier
+                    if peek(0).is_some_and(|c| c.is_ascii_alphabetic() || c == b'.' || c == b'_') {
+                        let mut len: usize = 1;
+                        while peek(len).is_some_and(|c| c.is_ascii_alphanumeric() || c == b'_') {
+                            len += 1;
+                        }
+                        context.report_error_diagnostic(
+                            "Invalid identifier".to_string(),
+                            start,
+                            (pos.get() - start) + len,
+                        );
+                        consume_n(len);
+                    } else {
+                        let end = pos.get();
+                        let ty = match (is_unsigned, is_long) {
+                            (false, false) => TokenType::IntConstant,
+                            (true, false) => TokenType::UnsignedIntConstant,
+                            (false, true) => TokenType::LongConstant,
+                            (true, true) => TokenType::UnsignedLongConstant,
+                        };
+                        add_token(start, end - start, ty)
+                    }
                 }
+            }
+            b'.' => {
+                // Double
+                let start = pos.get();
+                consume();
+
+                // Consume any digits
+                while peek(0).is_some_and(|c| c.is_ascii_digit()) {
+                    consume();
+                }
+                consume_scientific_notation(start);
+                add_token(start, pos.get() - start, TokenType::DoubleConstant);
             }
             // Whitespace
             c if c.is_ascii_whitespace() => {

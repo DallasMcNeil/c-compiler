@@ -2,23 +2,23 @@ use std::collections::HashMap;
 
 use crate::types::{FnType, Type};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct Program {
     pub decls: Vec<Declaration>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct Block {
     pub items: Vec<BlockItem>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum BlockItem {
     Stmt(Stmt),
     Declaration(Declaration),
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Stmt {
     Compound(Block),
     Return(Expr),
@@ -37,25 +37,25 @@ pub enum Stmt {
     ),
     Label(String, Box<Stmt>),
     Goto(String),
-    Switch(Expr, Box<Stmt>, String, HashMap<Option<Const>, String>),
+    Switch(Expr, Box<Stmt>, String, HashMap<Option<SwitchConst>, String>),
     CaseLabel(String, Expr, Box<Stmt>),
     DefaultLabel(String, Box<Stmt>),
     Null,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum ForInit {
     Declaration(VariableDeclaration),
     Expression(Option<Expr>),
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Declaration {
     Fn(FnDeclaration),
     Var(VariableDeclaration),
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct FnDeclaration {
     pub id: String,
     pub params: Vec<String>,
@@ -64,7 +64,7 @@ pub struct FnDeclaration {
     pub ty: FnType,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct VariableDeclaration {
     pub name: String,
     pub expr: Option<Expr>,
@@ -72,13 +72,13 @@ pub struct VariableDeclaration {
     pub storage: Option<StorageClass>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct Expr {
     pub expr: ExprNode,
     pub ty: Option<Type>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum ExprNode {
     Constant(Const),
     Var(String),
@@ -100,12 +100,44 @@ impl Expr {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Hash)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum Const {
     Int(i32),
     UInt(u32),
     Long(i64),
     ULong(u64),
+    Double(f64),
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
+pub enum SwitchConst {
+    Int(i32),
+    UInt(u32),
+    Long(i64),
+    ULong(u64),
+}
+
+impl From<Const> for SwitchConst {
+    fn from(value: Const) -> Self {
+        match value {
+            Const::Int(v) => Self::Int(v),
+            Const::UInt(v) => Self::UInt(v),
+            Const::Long(v) => Self::Long(v),
+            Const::ULong(v) => Self::ULong(v),
+            _ => unreachable!()
+        }
+    }
+}
+
+impl From<SwitchConst> for Const {
+    fn from(value: SwitchConst) -> Self {
+        match value {
+            SwitchConst::Int(v) => Self::Int(v),
+            SwitchConst::UInt(v) => Self::UInt(v),
+            SwitchConst::Long(v) => Self::Long(v),
+            SwitchConst::ULong(v) => Self::ULong(v),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]

@@ -43,6 +43,7 @@ impl<'a> TackyGeneratorState<'a> {
             Type::Long => ast::Const::Long(1),
             Type::UInt => ast::Const::UInt(1),
             Type::ULong => ast::Const::ULong(1),
+            Type::Double => ast::Const::Double(1.0),
             Type::Fn(_) => unreachable!()
         })
     }
@@ -73,6 +74,7 @@ impl<'a> TackyGeneratorState<'a> {
                             Type::Long => symbols::StaticInit::Long(0),
                             Type::UInt => symbols::StaticInit::UInt(0),
                             Type::ULong => symbols::StaticInit::ULong(0),
+                            Type::Double => symbols::StaticInit::Double(0.0),
                             Type::Fn(_) => unreachable!()
                         };
                         Some(tacky::StaticVariable {
@@ -260,7 +262,7 @@ impl<'a> TackyGeneratorState<'a> {
                             tacky::BinaryOp::Equal,
                             dst.clone(),
                             result.clone(),
-                            tacky::Value::Constant(v.clone()),
+                            tacky::Value::Constant(v.clone().into()),
                         ));
                         self.emit_instruction(tacky::Instruction::JumpIfNotZero(dst, c.1.clone()));
                     }
@@ -466,8 +468,16 @@ impl<'a> TackyGeneratorState<'a> {
                     return result; 
                 }
                 let dst = self.make_temporary(ty.clone());
-                if ty.size() == inner_ty.size() {
+                 if ty.size() == inner_ty.size() {
                     self.emit_instruction(tacky::Instruction::Copy(result, dst.clone()));
+                } else if ty == &Type::Double && inner_ty.is_unsigned_int() {
+                    self.emit_instruction(tacky::Instruction::UIntToDouble(result, dst.clone()));
+                } else if ty == &Type::Double && inner_ty.is_signed_int() {
+                    self.emit_instruction(tacky::Instruction::IntToDouble(result, dst.clone()));
+                } else if inner_ty == &Type::Double && ty.is_unsigned_int() {
+                    self.emit_instruction(tacky::Instruction::DoubleToUInt(result, dst.clone()));
+                } else if inner_ty == &Type::Double && ty.is_signed_int() {
+                    self.emit_instruction(tacky::Instruction::DoubleToInt(result, dst.clone()));
                 } else if ty.size() < inner_ty.size() {
                     self.emit_instruction(tacky::Instruction::Truncate(result, dst.clone()));
                 } else if inner_ty.signed() {
