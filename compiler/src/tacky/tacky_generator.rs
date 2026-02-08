@@ -1,7 +1,8 @@
-use crate::symbols;
-use crate::tacky;
-use crate::types::Type;
-use crate::{ast, context::Context};
+use crate::semantic_analysis::symbols;
+use super::tacky;
+use crate::semantic_analysis::types::Type;
+use crate::parser::ast;
+use crate::context::Context;
 
 pub fn generate(context: &mut Context, ast: &ast::Program) -> tacky::Program {
     let mut generator = TackyGeneratorState {
@@ -347,7 +348,12 @@ impl<'a> TackyGeneratorState<'a> {
             }
             ast::ExprNode::Unary(op, expr) => {
                 let src = self.generate_expr(expr);
-                let dst = self.make_temporary(expr.ty.clone().unwrap());
+                let ty = if *op == ast::UnaryOp::Not {
+                    Type::Int
+                } else {
+                    expr.ty.clone().unwrap()
+                };
+                let dst = self.make_temporary(ty);
                 let op = (*op).into();
                 self.emit_instruction(tacky::Instruction::Unary(op, dst.clone(), src));
                 dst
@@ -468,9 +474,7 @@ impl<'a> TackyGeneratorState<'a> {
                     return result; 
                 }
                 let dst = self.make_temporary(ty.clone());
-                 if ty.size() == inner_ty.size() {
-                    self.emit_instruction(tacky::Instruction::Copy(result, dst.clone()));
-                } else if ty == &Type::Double && inner_ty.is_unsigned_int() {
+                if ty == &Type::Double && inner_ty.is_unsigned_int() {
                     self.emit_instruction(tacky::Instruction::UIntToDouble(result, dst.clone()));
                 } else if ty == &Type::Double && inner_ty.is_signed_int() {
                     self.emit_instruction(tacky::Instruction::IntToDouble(result, dst.clone()));
@@ -478,6 +482,8 @@ impl<'a> TackyGeneratorState<'a> {
                     self.emit_instruction(tacky::Instruction::DoubleToUInt(result, dst.clone()));
                 } else if inner_ty == &Type::Double && ty.is_signed_int() {
                     self.emit_instruction(tacky::Instruction::DoubleToInt(result, dst.clone()));
+                } else if ty.size() == inner_ty.size() {
+                    self.emit_instruction(tacky::Instruction::Copy(result, dst.clone()));
                 } else if ty.size() < inner_ty.size() {
                     self.emit_instruction(tacky::Instruction::Truncate(result, dst.clone()));
                 } else if inner_ty.signed() {

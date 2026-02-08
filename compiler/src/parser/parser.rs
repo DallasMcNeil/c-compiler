@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
-use crate::ast;
+use super::ast;
 use crate::context::Context;
 use crate::error::{CompilerError, CompilerResult};
-use crate::types;
-use crate::tokens::{
+use crate::semantic_analysis::types;
+use crate::tokenizer::tokens::{
     PREFIX_DECREMENT_PRECEDENCE, PREFIX_INCREMENT_PRECEDENCE, Token, TokenType, UNARY_PRECEDENCE,
 };
 

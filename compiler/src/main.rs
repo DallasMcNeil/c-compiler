@@ -1,16 +1,19 @@
-mod assembly;
-mod assembly_generator;
-mod ast;
+// mod assembly;
+// mod assembly_generator;
+// mod semantic_analysis;
+// mod tacky;
+// mod tacky_generator;
+// mod types;
+// mod symbols;
+
 mod context;
 mod error;
-mod lexer;
+
+mod tokenizer;
 mod parser;
 mod semantic_analysis;
 mod tacky;
-mod tacky_generator;
-mod tokens;
-mod types;
-mod symbols;
+mod codegen;
 
 use clap::Parser;
 use std::path::PathBuf;
@@ -50,7 +53,7 @@ fn main() -> ExitCode {
         }
     };
 
-    let tokens = lexer::tokenize(&context);
+    let tokens = tokenizer::tokenizer::tokenize(&context);
     if !context.check_status() {
         println!("Failed to lex program");
         return ExitCode::FAILURE;
@@ -60,7 +63,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let ast = parser::parse(&context, &tokens);
+    let ast = parser::parser::parse(&context, &tokens);
     if !context.check_status() {
         println!("Failed to parse program");
         return ExitCode::FAILURE;
@@ -89,7 +92,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let tacky = tacky_generator::generate(&mut context, &ast);
+    let tacky = tacky::tacky_generator::generate(&mut context, &ast);
     if !context.check_status() {
         println!("Failed to generate TACKY");
         return ExitCode::FAILURE;
@@ -100,7 +103,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let assembly = assembly_generator::generate(&mut context, tacky);
+    let assembly = codegen::assembly_generator::generate(&mut context, tacky);
     if !context.check_status() {
         println!("Failed to generate assembly");
         return ExitCode::FAILURE;

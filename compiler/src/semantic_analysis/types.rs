@@ -9,6 +9,13 @@ pub enum Type {
 }
 
 impl Type {
+    pub fn is_integer(&self) -> bool {
+        match self {
+            Type::Int | Type::Long | Type::UInt | Type::ULong => true,
+            _ => false,
+        }
+    }
+
     pub fn signed(&self) -> bool {
         match self {
             Type::Int | Type::Long => true,
@@ -51,6 +58,24 @@ impl Type {
             Type::ULong => 8,
             Type::Double => 8,
             Type::Fn(_) => panic!("Fn doesn't have alignment"),
+        }
+    }
+
+    pub fn common_type(&self, other: &Type) -> Type {
+        if self == other {
+            self.clone()
+        } else if self == &Type::Double || other == &Type::Double {
+            Type::Double
+        } else if self.size() == other.size() {
+            if self.signed() {
+                other.clone()
+            } else {
+                self.clone()
+            }
+        } else if self.size() > other.size() {
+            self.clone()
+        } else {
+            other.clone() 
         }
     }
 }

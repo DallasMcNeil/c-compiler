@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
-use crate::ast;
+use crate::parser::ast;
 use crate::context::Context;
-use crate::symbols;
-use crate::symbols::{StaticInit, InitialValue, SymbolAttr, SymbolEntry};
-use crate::types::{Type, FnType};
+use super::symbols;
+use super::symbols::{StaticInit, InitialValue, SymbolAttr, SymbolEntry};
+use super::types::{Type, FnType};
 
 pub fn validate(context: &mut Context, ast: ast::Program) -> ast::Program {
     let mut generator = AnalysisState {
@@ -369,24 +369,6 @@ impl<'a> AnalysisState<'a> {
         }
     }
 
-    fn common_type(ty_1:Type, ty_2: Type) -> Type {
-        if ty_1 == ty_2 {
-            ty_1
-        } else if ty_1 == Type::Double || ty_2 == Type::Double {
-            Type::Double
-        } else if ty_1.size() == ty_2.size() {
-            if ty_1.signed() {
-                ty_2
-            } else {
-                ty_1
-            }
-        } else if ty_1.size() > ty_2.size() {
-            ty_1
-        } else {
-            Type::Long
-        }
-    }
-
     fn convert_to(expr: ast::Expr, ty: Type) -> ast::Expr {
         if expr.ty.as_ref().unwrap() == &ty {
             return expr; 
@@ -437,7 +419,7 @@ impl<'a> AnalysisState<'a> {
                     } else {
                         unreachable!()
                     };
-                    let mut common_ty = Self::common_type(left.ty.clone().unwrap(), right.ty.clone().unwrap()); 
+                    let mut common_ty = left.ty.as_ref().unwrap().common_type(right.ty.as_ref().unwrap()); 
                     if op == ast::AssignmentOp::ShiftLeft || op == ast::AssignmentOp::ShiftRight {
                         // If shift, our type is the assignee
                         common_ty = left.ty.clone().unwrap();
@@ -466,7 +448,7 @@ impl<'a> AnalysisState<'a> {
                     return ast::Expr::new_ty(ast::ExprNode::Binary(op, Box::new(left), Box::new(right)), ty);
                 }
 
-                let common_ty = Self::common_type(left.ty.clone().unwrap(), right.ty.clone().unwrap());
+                let common_ty = left.ty.as_ref().unwrap().common_type(right.ty.as_ref().unwrap()); 
                 let left = Self::convert_to(left, common_ty.clone());
                 let right = Self::convert_to(right, common_ty.clone());
                 let ty = if matches!(op, ast::BinaryOp::Add | ast::BinaryOp::Subtract | ast::BinaryOp::Divide | ast::BinaryOp::Multiply | ast::BinaryOp::Remainder | ast::BinaryOp::BitAnd | ast::BinaryOp::BitOr | ast::BinaryOp::Xor) {
@@ -494,7 +476,7 @@ impl<'a> AnalysisState<'a> {
                 let t = self.resolve_expr(*t);
                 let e = self.resolve_expr(*e);
 
-                let common_ty = Self::common_type(t.ty.clone().unwrap(), e.ty.clone().unwrap());
+                let common_ty = t.ty.as_ref().unwrap().common_type(e.ty.as_ref().unwrap()); 
                 let t = Self::convert_to(t, common_ty.clone());
                 let e = Self::convert_to(e, common_ty.clone());
                 ast::Expr::new_ty(ast::ExprNode::Conditional(Box::new(c), Box::new(t), Box::new(e)), common_ty)

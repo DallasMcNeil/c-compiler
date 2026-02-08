@@ -1,7 +1,6 @@
-use crate::assembly::AssemblyType;
-use crate::types::Type;
-use crate::ast;
-
+use crate::codegen::assembly::AssemblyType;
+use super::types::Type;
+use crate::parser::ast;
 
 #[derive(Debug)]
 pub struct SymbolEntry {
@@ -33,19 +32,28 @@ pub enum StaticInit {
 }
 
 pub fn const_to_static_init(ty: Type, value: &ast::Const) -> StaticInit {
-    let value:i128 = match value {
+    let int_value:i128 = match value {
         ast::Const::Int(v) => *v as i128,
         ast::Const::Long(v) => *v as i128,
         ast::Const::UInt(v) => *v as i128,
         ast::Const::ULong(v) => *v as i128,
-        ast::Const::Double(v) => *v as i128,
+        ast::Const::Double(v) => {
+            return match ty {
+                Type::Int => StaticInit::Int(*v as i32),
+                Type::Long => StaticInit::Long(*v as i64),
+                Type::UInt => StaticInit::UInt(*v as u32),
+                Type::ULong => StaticInit::ULong(*v as u64),
+                Type::Double => StaticInit::Double(*v),
+                Type::Fn(_) => unreachable!()
+            };
+        },
     };
     match ty {
-        Type::Int => StaticInit::Int(value as i32),
-        Type::Long => StaticInit::Long(value as i64),
-        Type::UInt => StaticInit::UInt(value as u32),
-        Type::ULong => StaticInit::ULong(value as u64),
-        Type::Double => StaticInit::Double(value as f64),
+        Type::Int => StaticInit::Int(int_value as i32),
+        Type::Long => StaticInit::Long(int_value as i64),
+        Type::UInt => StaticInit::UInt(int_value as u32),
+        Type::ULong => StaticInit::ULong(int_value as u64),
+        Type::Double => StaticInit::Double(int_value as f64),
         Type::Fn(_) => unreachable!()
     }
 }
@@ -56,7 +64,16 @@ pub fn const_to_other_const(ty: &Type, value: &ast::Const) -> ast::Const {
         ast::Const::Long(v) => *v as i128,
         ast::Const::UInt(v) => *v as i128,
         ast::Const::ULong(v) => *v as i128,
-        ast::Const::Double(v) => *v as i128,
+        ast::Const::Double(v) => {
+            return match ty {
+                Type::Int => ast::Const::Int(*v as i32),
+                Type::Long => ast::Const::Long(*v as i64),
+                Type::UInt => ast::Const::UInt(*v as u32),
+                Type::ULong => ast::Const::ULong(*v as u64),
+                Type::Double => ast::Const::Double(*v),
+                Type::Fn(_) => unreachable!()
+            };
+        },
     };
     match ty {
         Type::Int => ast::Const::Int(value as i32),
@@ -70,6 +87,6 @@ pub fn const_to_other_const(ty: &Type, value: &ast::Const) -> ast::Const {
 
 #[derive(Debug)]
 pub enum AssemblySymbolEntry {
-    Obj{ty:AssemblyType, is_static:bool},
+    Obj{ty:AssemblyType, is_static:bool, is_constant:bool},
     Fn{defined:bool},
 }

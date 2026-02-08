@@ -1,4 +1,4 @@
-use crate::ast;
+use crate::parser::ast;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenType {

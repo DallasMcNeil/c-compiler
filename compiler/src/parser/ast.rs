@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::types::{FnType, Type};
+use crate::semantic_analysis::types::{FnType, Type};
 
 #[derive(Debug, PartialEq)]
 pub struct Program {
@@ -100,6 +100,7 @@ impl Expr {
     }
 }
 
+/// Constant value
 #[derive(Debug, PartialEq, Clone)]
 pub enum Const {
     Int(i32),
@@ -109,6 +110,10 @@ pub enum Const {
     Double(f64),
 }
 
+/// Constant used for switch statement case
+///
+/// Required as some Const values (like Double)
+/// are invalid labels and f64 can't be hashed
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 pub enum SwitchConst {
     Int(i32),
@@ -124,7 +129,7 @@ impl From<Const> for SwitchConst {
             Const::UInt(v) => Self::UInt(v),
             Const::Long(v) => Self::Long(v),
             Const::ULong(v) => Self::ULong(v),
-            _ => unreachable!()
+            Const::Double(_) => unreachable!("Double can't be used for switch const")
         }
     }
 }
@@ -191,7 +196,7 @@ pub enum AssignmentOp {
 impl From<AssignmentOp> for BinaryOp {
     fn from(value: AssignmentOp) -> Self {
         match value {
-            AssignmentOp::Copy => panic!(),
+            AssignmentOp::Copy => unreachable!("No binary op for copy assignment"),
             AssignmentOp::Add => BinaryOp::Add,
             AssignmentOp::Subtract => BinaryOp::Subtract,
             AssignmentOp::Multiply => BinaryOp::Multiply,

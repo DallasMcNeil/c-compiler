@@ -1,4 +1,4 @@
-use crate::ast;
+use crate::parser::ast;
 use crate::context::Context;
 
 pub fn validate(context: &Context, mut ast: ast::Program) -> ast::Program {

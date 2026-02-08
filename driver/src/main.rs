@@ -123,10 +123,15 @@ fn main() -> ExitCode {
             return ExitCode::from(status.code().unwrap_or(1) as u8);
         }
     } else {
-        let status = std::process::Command::new("gcc")
+        let mut process = std::process::Command::new("gcc");
+        process
             .arg(&assembly_file)
             .arg("-o")
-            .arg(&output_file)
+            .arg(&output_file);
+        for l in args.libs {
+            process.arg(format!("-l{l}"));
+        }
+        let status = process
             .spawn()
             .expect("Could not execute assembler/linker")
             .wait()

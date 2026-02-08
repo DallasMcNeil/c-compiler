@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
-use crate::{ast, symbols};
+use crate::parser::ast;
+use super::symbols;
 use crate::context::Context;
-use crate::semantic_analysis::type_checking;
-use crate::types::Type;
+use super::types::Type;
 
 pub fn validate(context: &Context, mut ast: ast::Program) -> ast::Program {
     let mut generator = AnalysisState {

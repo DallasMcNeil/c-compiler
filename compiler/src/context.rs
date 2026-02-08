@@ -1,5 +1,6 @@
 use crate::error::CompilerError;
-use crate::tokens;
+use crate::tokenizer::tokens;
+use crate::semantic_analysis::symbols;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
@@ -33,8 +34,8 @@ impl Span {
     }
 }
 
-impl From<crate::tokens::Token> for Span {
-    fn from(value: crate::tokens::Token) -> Self {
+impl From<tokens::Token> for Span {
+    fn from(value: tokens::Token) -> Self {
         Span {
             start: value.position,
             end: value.position + (value.len as u32),
@@ -52,8 +53,8 @@ pub struct Context {
     pub source_code: String,
     pub line_starts: Vec<u32>,
     // Translation unit information
-    pub symbols: HashMap<String, crate::symbols::SymbolEntry>,
-    pub assembly_symbols: HashMap<String, crate::symbols::AssemblySymbolEntry>,
+    pub symbols: HashMap<String, symbols::SymbolEntry>,
+    pub assembly_symbols: HashMap<String, symbols::AssemblySymbolEntry>,
     // Other
     pub unique_counter: AtomicUsize,
 }

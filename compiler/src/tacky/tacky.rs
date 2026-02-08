@@ -1,5 +1,6 @@
-use crate::{ast, semantic_analysis::type_checking, types::Type};
-use crate::symbols;
+use crate::parser::ast;
+use crate::semantic_analysis::symbols;
+use crate::semantic_analysis::types::Type;
 
 #[derive(Debug, PartialEq)]
 pub struct Program {

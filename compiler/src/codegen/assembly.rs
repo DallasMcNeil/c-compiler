@@ -1,8 +1,8 @@
-use core::prelude::v1;
 
 use crate::context::Context;
-use crate::symbols::StaticInit;
-use crate::{ast, tacky};
+use crate::semantic_analysis::symbols::StaticInit;
+use crate::tacky::tacky;
+use crate::parser::ast;
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct Program {
@@ -54,7 +54,7 @@ impl AssemblyType {
         match self {
             AssemblyType::Longword => "l",
             AssemblyType::Quadword => "q",
-            AssemblyType::Double => "q",
+            AssemblyType::Double => "sd",
         }
     }
 }
@@ -63,6 +63,7 @@ impl AssemblyType {
 pub enum UnaryOp {
     Neg,
     Not,
+    Shr,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -92,6 +93,7 @@ pub enum ConditionCode {
     AE,
     B,
     BE,
+    P,
 }
 
 impl ConditionCode {
@@ -107,6 +109,7 @@ impl ConditionCode {
             Self::AE => "ae",
             Self::B => "b",
             Self::BE => "be",
+            Self::P => "p",
         }
     }
 }
@@ -141,18 +144,22 @@ impl Instruction {
             Self::Unary(op, ty, src) => match op {
                 UnaryOp::Neg => format!("    neg{} {}\n", ty.postfix(), src.emit(*ty)),
                 UnaryOp::Not => format!("    not{} {}\n", ty.postfix(), src.emit(*ty)),
+                UnaryOp::Shr => format!("    shr{} {}\n", ty.postfix(), src.emit(*ty)),
             },
             Self::Binary(op, ty, src, dst) => match op {
                 BinaryOp::Add => format!("    add{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty)),
                 BinaryOp::Sub => format!("    sub{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty)),
+                BinaryOp::Mul if *ty == AssemblyType::Double => format!("    mulsd {}, {}\n", src.emit(*ty), dst.emit(*ty)),
                 BinaryOp::Mul => format!("    imul{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty)),
                 BinaryOp::And => format!("    and{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty)),
+                BinaryOp::Xor if *ty == AssemblyType::Double => format!("    xorpd {}, {}\n", src.emit(*ty), dst.emit(*ty)),
                 BinaryOp::Xor => format!("    xor{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty)),
                 BinaryOp::Or => format!("    or{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty)),
                 BinaryOp::Sal => format!("    sal{} {}, {}\n", ty.postfix(), src.emit_byte(), dst.emit(*ty)),
                 BinaryOp::Sar => format!("    sar{} {}, {}\n", ty.postfix(), src.emit_byte(), dst.emit(*ty)),
                 BinaryOp::Shl => format!("    shl{} {}, {}\n", ty.postfix(), src.emit_byte(), dst.emit(*ty)),
                 BinaryOp::Shr => format!("    shr{} {}, {}\n", ty.postfix(), src.emit_byte(), dst.emit(*ty)),
+                BinaryOp::DivDouble => format!("    div{} {}, {}\n", ty.postfix(), src.emit_byte(), dst.emit(*ty)),
             },
             Self::Idiv(ty, src) => format!("    idiv{} {}\n", ty.postfix(), src.emit(*ty)),
             Self::Div(ty, src) => format!("    div{} {}\n", ty.postfix(), src.emit(*ty)),
@@ -160,14 +167,18 @@ impl Instruction {
             Self::Cdq(ty) => match ty {
                 AssemblyType::Longword => "    cdq\n".to_string(),
                 AssemblyType::Quadword => "    cqo\n".to_string(),
+                AssemblyType::Double => unreachable!(),
             }
             Self::JmpCc(code, label) => format!("    j{} .L{}\n", code.emit(), &label),
             Self::SetCc(code, src) => format!("    set{} {}\n", code.emit(), src.emit_byte()),
+            Self::Cmp(ty, src1, src2) if *ty == AssemblyType::Double => format!("    comisd {}, {}\n", src1.emit(*ty), src2.emit(*ty)),
             Self::Cmp(ty, src1, src2) => format!("    cmp{} {}, {}\n", ty.postfix(), src1.emit(*ty), src2.emit(*ty)),
             Self::Jmp(label) => format!("    jmp .L{}\n", &label),
             Self::Label(label) => format!(".L{}:\n", &label),
             Self::Push(src) => format!("    pushq {}\n", src.emit_quadword()),
             Self::Call(label) => format!("    call {}\n", &label),
+            Self::Cvtsi2sd(ty, src, dst) => format!("    cvtsi2sd{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty) ),
+            Self::Cvttsd2si(ty, src, dst) => format!("    cvttsd2si{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty) ),
             Self::MovZeroExtend(_, _) => unreachable!(),
         }
     }
@@ -222,22 +233,7 @@ impl Operand {
     }
 }
 
-impl From<tacky::Value> for Operand {
-    fn from(value: tacky::Value) -> Self {
-        match value {
-            tacky::Value::Constant(v) => {
-                match v {
-                    ast::Const::Int(i) => Self::Imm(i as i64),
-                    ast::Const::Long(i) => Self::Imm(i),
-                    ast::Const::UInt(i) => Self::Imm(i as i64),
-                    ast::Const::ULong(i) => Self::Imm(i as i64),
-                    ast::Const::Double(f) => todo!(),
-                }
-            } 
-            tacky::Value::Var(v) => Self::Pseudo(v),
-        }
-    }
-}
+
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Reg {
@@ -408,13 +404,24 @@ impl Program {
                     output += &format!("{}:\n", &v.name);
                     output += &format!("    .quad {}\n", i);
                 }
-                StaticInit::Double(i) => {
-                    todo!();
-                    // output += "    .data\n";
-                    // output += &format!("    .align {}\n", v.alignment);
-                    // output += &format!("{}:\n", &v.name);
-                    // output += &format!("    .quad {}\n", i);
+                StaticInit::Double(f) => {
+                    output += "    .data\n";
+                    output += &format!("    .align {}\n", v.alignment);
+                    output += &format!("{}:\n", &v.name);
+                    output += &format!("    .quad {}\n", f.to_bits());
                 }
+            }
+        }
+
+        for c in &self.consts {
+            match c.init {
+                StaticInit::Double(f) => {
+                    output += "    .section .rodata\n";
+                    output += &format!("    .align {}\n", c.alignment);
+                    output += &format!("{}:\n", &c.name);
+                    output += &format!("    .quad {}\n", f.to_bits());
+                }
+                _ => unreachable!()
             }
         }
 
