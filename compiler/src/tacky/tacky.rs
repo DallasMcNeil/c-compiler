@@ -43,6 +43,9 @@ pub enum Instruction {
     DoubleToUInt(Value, Value),
     IntToDouble(Value, Value),
     UIntToDouble(Value, Value),
+    Load(Value, Value),
+    Store(Value, Value),
+    GetAddress(Value, Value),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]

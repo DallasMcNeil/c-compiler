@@ -42,6 +42,22 @@ impl<'a> AnalysisState<'a> {
         ast::Program {decls}
     }
 
+    pub fn common_ptr_type(&self, expr1: &ast::Expr, expr2: &ast::Expr) -> Type {
+        let ty1 = expr1.ty.as_ref().unwrap();
+        let ty2 = expr2.ty.as_ref().unwrap();
+        if ty1 == ty2 {
+            ty1.clone()
+        } else if expr1.is_null_ptr_const() {
+            ty2.clone()
+        } else if expr2.is_null_ptr_const() {
+            ty1.clone()
+        } else {
+            self.context.report_error_message("Expression has incompatible types".to_string());
+            ty1.clone()
+        }
+    }
+
+
     fn resolve_declaration(&mut self, declaration: ast::Declaration) -> ast::Declaration {
         match declaration {
             ast::Declaration::Var(d) => {
@@ -59,6 +75,12 @@ impl<'a> AnalysisState<'a> {
                 // TODO: Handle
                 match &e.expr {
                     ast::ExprNode::Constant(v) => {
+                        if declaration.ty.is_pointer() && !v.is_zero() {
+                            self.context.report_error_message(format!(
+                                "File variable '{}' of pointer type can only be set to 0",
+                                &declaration.name
+                            ));
+                        }
                         InitialValue::Init(symbols::const_to_static_init(declaration.ty.clone(), v))
                     }
                     _ => {
@@ -188,7 +210,7 @@ impl<'a> AnalysisState<'a> {
                 
                 declaration.expr = declaration.expr.map(|e| {
                     let e = self.resolve_expr(e);
-                    Self::convert_to(e, declaration.ty.clone())
+                    self.convert_by_assignment(e, declaration.ty.clone())
                 });
                 declaration
             }
@@ -297,7 +319,7 @@ impl<'a> AnalysisState<'a> {
                     unreachable!()
                 };
                 let ret = self.resolve_expr(e);
-                ast::Stmt::Return(Self::convert_to(ret, ty))
+                ast::Stmt::Return(self.convert_by_assignment(ret, ty))
             }
             ast::Stmt::If(c, t, e) => {
                 let c = self.resolve_expr(c);
@@ -376,6 +398,31 @@ impl<'a> AnalysisState<'a> {
         ast::Expr::new_ty(ast::ExprNode::Cast(ty.clone(), Box::new(expr)), ty)
     }
 
+    // fn convert_to_implicit(&self, expr: ast::Expr, ty: Type) -> ast::Expr {
+    //     let expr_ty = expr.ty.as_ref().unwrap();
+    //     if expr_ty == &ty {
+    //         return expr; 
+    //     }
+    //     if expr_ty.is_pointer() ^ ty.is_pointer() {
+    //         self.context.report_error_message("Cannot implictly convert between pointer and int".to_string());   
+    //     }
+    //     ast::Expr::new_ty(ast::ExprNode::Cast(ty.clone(), Box::new(expr)), ty)
+    // }
+
+    pub fn convert_by_assignment(&self, expr: ast::Expr, target_ty: Type) -> ast::Expr {
+        let ety = expr.ty.as_ref().unwrap();
+        if ety == &target_ty {
+            expr
+        } else if ety.is_arithmetic() && target_ty.is_arithmetic() {
+            Self::convert_to(expr, target_ty)
+        } else if expr.is_null_ptr_const() && target_ty.is_pointer() {
+            Self::convert_to(expr, target_ty)
+        } else {
+            self.context.report_error_message("Cannot convert type for assignment".to_string());
+            expr
+        }
+    }
+
     fn resolve_expr(&mut self, expr: ast::Expr) -> ast::Expr {
         match expr.expr {
             ast::ExprNode::Constant(v) => {
@@ -399,37 +446,49 @@ impl<'a> AnalysisState<'a> {
                 let left = self.resolve_expr(*left);
                 let right = self.resolve_expr(*right);
 
-                if matches!(op, ast::AssignmentOp::Remainder | ast::AssignmentOp::BitAnd | ast::AssignmentOp::BitOr | ast::AssignmentOp::ShiftLeft | ast::AssignmentOp::ShiftRight | ast::AssignmentOp::Xor) && (left.ty.as_ref().unwrap() == &Type::Double || right.ty.as_ref().unwrap() == &Type::Double) {
+                if !left.is_lvalue() {
+                    self.context.report_error_message(
+                        "Cannot assignment to non-lvalue".to_string(),
+                    );
+                }
+
+                if matches!(op, ast::AssignmentOp::Remainder | ast::AssignmentOp::BitAnd | ast::AssignmentOp::BitOr | ast::AssignmentOp::ShiftLeft | ast::AssignmentOp::ShiftRight | ast::AssignmentOp::Xor) && (left.ty.as_ref().unwrap().is_double() | right.ty.as_ref().unwrap().is_double()) {
                     self.context.report_error_message(
                         "Cannot use assignment operator with double values".to_string(),
+                    );
+                }
+                if matches!(op, ast::AssignmentOp::Multiply | ast::AssignmentOp::Divide | ast::AssignmentOp::Remainder | ast::AssignmentOp::BitAnd | ast::AssignmentOp::BitOr | ast::AssignmentOp::ShiftLeft | ast::AssignmentOp::ShiftRight | ast::AssignmentOp::Xor) && (left.ty.as_ref().unwrap().is_pointer() || right.ty.as_ref().unwrap().is_pointer()) {
+                    self.context.report_error_message(
+                        "Cannot use assignment operator with pointer values".to_string(),
                     );
                 }
                 let ty = left.ty.clone().unwrap();
                 if left.ty == right.ty {
                     ast::Expr::new_ty(ast::ExprNode::Assignment(op, Box::new(left), Box::new(right)), ty)
                 } else if op == ast::AssignmentOp::Copy {
-                    let right = Self::convert_to(right, ty.clone());
+                    let right = self.convert_by_assignment(right, ty.clone());
                     ast::Expr::new_ty(ast::ExprNode::Assignment(ast::AssignmentOp::Copy, Box::new(left), Box::new(right)), ty)
                 } else {
-                    // We must split out the assignment here and essentially turn
-                    // a += b  into  a = (a_ty)((common_ty)(a) + (common_ty)(b))
-                    // Left is a Var so we can duplicate it here
-                    let var = if let ast::ExprNode::Var(v) = &left.expr {
-                        ast::Expr::new_ty(ast::ExprNode::Var(v.clone()), ty.clone())
-                    } else {
-                        unreachable!()
-                    };
-                    let mut common_ty = left.ty.as_ref().unwrap().common_type(right.ty.as_ref().unwrap()); 
-                    if op == ast::AssignmentOp::ShiftLeft || op == ast::AssignmentOp::ShiftRight {
-                        // If shift, our type is the assignee
-                        common_ty = left.ty.clone().unwrap();
-                    } 
-                    let left = Self::convert_to(left, common_ty.clone());
-                    let right = Self::convert_to(right, common_ty.clone());
-                    let binary = ast::Expr::new_ty(ast::ExprNode::Binary(op.into(), Box::new(left), Box::new(right)), common_ty);
-                    let binary = Self::convert_to(binary, ty.clone());
-                    ast::Expr::new_ty(ast::ExprNode::Assignment(ast::AssignmentOp::Copy, Box::new(var), Box::new(binary)), ty)
+                    // Can't do type conversion here as we would duplicate the left expression twice
+                    // Will do in tacky generation 
+                    ast::Expr::new_ty(ast::ExprNode::Assignment(op, Box::new(left), Box::new(right)), ty)
                 }
+            }
+            ast::ExprNode::Binary(op @ (ast::BinaryOp::Equal | ast::BinaryOp::NotEqual), left, right) => {
+                let left = self.resolve_expr(*left);
+                let right = self.resolve_expr(*right);
+
+                let left_ty = left.ty.as_ref().unwrap();
+                let right_ty = right.ty.as_ref().unwrap();
+                let common_ty = if left_ty.is_pointer() || right_ty.is_pointer() {
+                    self.common_ptr_type(&left, &right)
+                } else {
+                    left_ty.common_type(right_ty)
+                };
+                
+                let left = Self::convert_to(left, common_ty.clone());
+                let right = Self::convert_to(right, common_ty.clone());
+                ast::Expr::new_ty(ast::ExprNode::Binary(op, Box::new(left), Box::new(right)), Type::Int)
             }
             ast::ExprNode::Binary(op, left, right) => {
                 // TODO: Shift types and others may be different
@@ -441,6 +500,12 @@ impl<'a> AnalysisState<'a> {
                         "Cannot use operator with double values".to_string(),
                     );
                 }
+                if matches!(op, ast::BinaryOp::Remainder | ast::BinaryOp::Multiply | ast::BinaryOp::Divide | ast::BinaryOp::ShiftLeft | ast::BinaryOp::ShiftRight | ast::BinaryOp::Xor | ast::BinaryOp::BitOr | ast::BinaryOp::BitAnd) && (left.ty.as_ref().unwrap().is_pointer() || right.ty.as_ref().unwrap().is_pointer()) {
+                    self.context.report_error_message(
+                        "Cannot use operator on pointer values".to_string(),
+                    );
+                }
+
                 if matches!(op, ast::BinaryOp::And | ast::BinaryOp::Or) {
                     return ast::Expr::new_ty(ast::ExprNode::Binary(op, Box::new(left), Box::new(right)), Type::Int);
                 } else if matches!(op, ast::BinaryOp::ShiftLeft | ast::BinaryOp::ShiftRight) {
@@ -448,7 +513,10 @@ impl<'a> AnalysisState<'a> {
                     return ast::Expr::new_ty(ast::ExprNode::Binary(op, Box::new(left), Box::new(right)), ty);
                 }
 
-                let common_ty = left.ty.as_ref().unwrap().common_type(right.ty.as_ref().unwrap()); 
+                let left_ty = left.ty.as_ref().unwrap();
+                let right_ty = right.ty.as_ref().unwrap();
+                let common_ty = left_ty.common_type(right_ty);
+                
                 let left = Self::convert_to(left, common_ty.clone());
                 let right = Self::convert_to(right, common_ty.clone());
                 let ty = if matches!(op, ast::BinaryOp::Add | ast::BinaryOp::Subtract | ast::BinaryOp::Divide | ast::BinaryOp::Multiply | ast::BinaryOp::Remainder | ast::BinaryOp::BitAnd | ast::BinaryOp::BitOr | ast::BinaryOp::Xor) {
@@ -458,11 +526,26 @@ impl<'a> AnalysisState<'a> {
                 };
                 ast::Expr::new_ty(ast::ExprNode::Binary(op, Box::new(left), Box::new(right)), ty)
             }
+            ast::ExprNode::Unary(op @ (ast::UnaryOp::IncrementPre | ast::UnaryOp::IncrementPost | ast::UnaryOp::DecrementPre | ast::UnaryOp::DecrementPost), src) => {
+                let src = self.resolve_expr(*src);
+                if !src.is_lvalue() {
+                    self.context.report_error_message(
+                        "Cannot use increment/decrement operator on non-lvalue".to_string(),
+                    );
+                }
+                let ty = src.ty.clone().unwrap();
+                ast::Expr::new_ty(ast::ExprNode::Unary(op, Box::new(src)), ty)
+            }
             ast::ExprNode::Unary(op, src) => {
                 let src = self.resolve_expr(*src);
-                if op == ast::UnaryOp::Complement && src.ty.as_ref().unwrap() == &Type::Double {
+                if op == ast::UnaryOp::Complement && src.ty.as_ref().unwrap().is_double() {
                     self.context.report_error_message(
                         "Cannot use complement operator on double value".to_string(),
+                    );
+                }
+                if matches!(op, ast::UnaryOp::Complement | ast::UnaryOp::Negate) && src.ty.as_ref().unwrap().is_pointer() {
+                    self.context.report_error_message(
+                        "Cannot use operator on pointer".to_string(),
                     );
                 }
                 let ty = match op {
@@ -476,7 +559,14 @@ impl<'a> AnalysisState<'a> {
                 let t = self.resolve_expr(*t);
                 let e = self.resolve_expr(*e);
 
-                let common_ty = t.ty.as_ref().unwrap().common_type(e.ty.as_ref().unwrap()); 
+                let t_ty = t.ty.as_ref().unwrap();
+                let e_ty = e.ty.as_ref().unwrap();
+                let common_ty = if t_ty.is_pointer() || e_ty.is_pointer() {
+                    self.common_ptr_type(&t, &e)
+                } else {
+                    t_ty.common_type(e_ty)
+                };
+                
                 let t = Self::convert_to(t, common_ty.clone());
                 let e = Self::convert_to(e, common_ty.clone());
                 ast::Expr::new_ty(ast::ExprNode::Conditional(Box::new(c), Box::new(t), Box::new(e)), common_ty)
@@ -496,7 +586,7 @@ impl<'a> AnalysisState<'a> {
                         let mut new_args = vec![];
                         for a in args.into_iter().enumerate() {
                             let arg = self.resolve_expr(a.1);
-                            let arg = Self::convert_to(arg, fn_ty.params[a.0].clone());
+                            let arg = self.convert_by_assignment(arg, fn_ty.params[a.0].clone());
                             new_args.push(arg);
                         }
                         ast::Expr::new_ty(ast::ExprNode::FunctionCall(f, new_args), fn_ty.ret)
@@ -511,7 +601,31 @@ impl<'a> AnalysisState<'a> {
             }
             ast::ExprNode::Cast(t, e) => {
                 let e = self.resolve_expr(*e);
+                if (t.is_double() && e.ty.as_ref().unwrap().is_pointer()) || (e.ty.as_ref().unwrap().is_double() && t.is_pointer()) {
+                    self.context
+                        .report_error_message("Cannot cast between double and pointer".to_string());
+                }
                 ast::Expr::new_ty(ast::ExprNode::Cast(t.clone(), Box::new(e)), t)
+            }
+            ast::ExprNode::Dereference(e) => {
+                let e = self.resolve_expr(*e);
+                let inner_ty = if let Type::Pointer(p) = e.ty.clone().unwrap() {
+                    *p
+                } else {
+                    self.context
+                        .report_error_message("Cannot dereference non-pointer type".to_string());
+                    e.ty.clone().unwrap()
+                };
+                ast::Expr::new_ty(ast::ExprNode::Dereference(Box::new(e)), inner_ty)
+            }
+            ast::ExprNode::AddrOf(e) => {
+                if !e.is_lvalue() {
+                    self.context
+                        .report_error_message("Cannot take address of non-lvalue".to_string());
+                }
+                let e = self.resolve_expr(*e);
+                let ty = Type::Pointer(Box::new(e.ty.clone().unwrap()));
+                ast::Expr::new_ty(ast::ExprNode::AddrOf(Box::new(e)), ty)
             }
         }
     }

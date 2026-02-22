@@ -134,6 +134,7 @@ pub enum Instruction {
     Call(String),
     Cvttsd2si(AssemblyType, Operand, Operand),
     Cvtsi2sd(AssemblyType, Operand, Operand),
+    Lea(Operand, Operand),
 }
 
 impl Instruction {
@@ -179,6 +180,7 @@ impl Instruction {
             Self::Call(label) => format!("    call {}\n", &label),
             Self::Cvtsi2sd(ty, src, dst) => format!("    cvtsi2sd{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty) ),
             Self::Cvttsd2si(ty, src, dst) => format!("    cvttsd2si{} {}, {}\n", ty.postfix(), src.emit(*ty), dst.emit(*ty) ),
+            Self::Lea(src, dst) => format!("    leaq {}, {}\n", src.emit_quadword(), dst.emit_quadword() ),
             Self::MovZeroExtend(_, _) => unreachable!(),
         }
     }
@@ -189,7 +191,7 @@ pub enum Operand {
     Imm(i64),
     Reg(Reg),
     Pseudo(String),
-    Stack(i32),
+    Mem(Reg, i32),
     Data(String),
 }
 
@@ -206,7 +208,7 @@ impl Operand {
         match self {
             Self::Imm(v) => format!("${v}"),
             Self::Reg(r) => r.emit_quadword(),
-            Self::Stack(o) => format!("{o}(%rbp)"),
+            Self::Mem(r, o) => format!("{o}({})", r.emit_quadword()),
             Self::Pseudo(_) => panic!("Pseudo register cannot be emitted"),
             Self::Data(d) => format!("{d}(%rip)"),
         }
@@ -216,7 +218,7 @@ impl Operand {
         match self {
             Self::Imm(v) => format!("${v}"),
             Self::Reg(r) => r.emit_longword(),
-            Self::Stack(o) => format!("{o}(%rbp)"),
+            Self::Mem(r, o) => format!("{o}({})", r.emit_quadword()),
             Self::Pseudo(_) => panic!("Pseudo register cannot be emitted"),
             Self::Data(d) => format!("{d}(%rip)"),
         }
@@ -226,7 +228,7 @@ impl Operand {
         match self {
             Self::Imm(v) => format!("${v}"),
             Self::Reg(r) => r.emit_byte(),
-            Self::Stack(o) => format!("{o}(%rbp)"),
+            Self::Mem(r, o) => format!("{o}({})", r.emit_quadword()),
             Self::Pseudo(_) => panic!("Pseudo register cannot be emitted"),
             Self::Data(d) => format!("{d}(%rip)"),
         }
@@ -247,6 +249,7 @@ pub enum Reg {
     R10,
     R11,
     SP,
+    BP,
 
     XMM0,
     XMM1,
@@ -281,6 +284,7 @@ impl Reg {
             Self::R10 => "%r10".to_string(),
             Self::R11 => "%r11".to_string(),
             Self::SP => "%rsp".to_string(),
+            Self::BP => "%rbp".to_string(),
             Self::XMM0 => "%xmm0".to_string(),
             Self::XMM1 => "%xmm1".to_string(),
             Self::XMM2 => "%xmm2".to_string(),
@@ -306,6 +310,7 @@ impl Reg {
             Self::R10 => "%r10d".to_string(),
             Self::R11 => "%r11d".to_string(),
             Self::SP => "%esp".to_string(),
+            Self::BP => "%ebp".to_string(),
             Self::XMM0 => "%xmm0".to_string(),
             Self::XMM1 => "%xmm1".to_string(),
             Self::XMM2 => "%xmm2".to_string(),
@@ -331,6 +336,7 @@ impl Reg {
             Self::R10 => "%r10b".to_string(),
             Self::R11 => "%r11b".to_string(),
             Self::SP => "%spb".to_string(),
+            Self::BP => "%rpb".to_string(),
             Self::XMM0 => "%xmm0".to_string(),
             Self::XMM1 => "%xmm1".to_string(),
             Self::XMM2 => "%xmm2".to_string(),
@@ -342,6 +348,10 @@ impl Reg {
             Self::XMM14 => "%xmm14".to_string(),
             Self::XMM15 => "%xmm15".to_string(),
         }
+    }
+
+    pub fn is_sse(&self) -> bool {
+        matches!(self, Self::XMM0 | Self::XMM1 |Self::XMM2 |Self::XMM3 |Self::XMM4 |Self::XMM5 |Self::XMM6 |Self::XMM7 | Self::XMM14 | Self::XMM15)
     }
 }
 

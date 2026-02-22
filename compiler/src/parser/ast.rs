@@ -72,13 +72,13 @@ pub struct VariableDeclaration {
     pub storage: Option<StorageClass>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub struct Expr {
     pub expr: ExprNode,
     pub ty: Option<Type>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum ExprNode {
     Constant(Const),
     Var(String),
@@ -88,6 +88,8 @@ pub enum ExprNode {
     Conditional(Box<Expr>, Box<Expr>, Box<Expr>),
     FunctionCall(String, Vec<Expr>),
     Cast(Type, Box<Expr>),
+    Dereference(Box<Expr>),
+    AddrOf(Box<Expr>),
 }
 
 impl Expr {
@@ -98,6 +100,20 @@ impl Expr {
     pub fn new(node:ExprNode) -> Expr {
         Expr { expr: node, ty: None }
     }
+
+    pub fn is_lvalue(&self) -> bool {
+        matches!(self.expr, ExprNode::Dereference(_) | ExprNode::Var(_))
+    }
+
+    pub fn is_null_ptr_const(&self) -> bool {
+        if let ExprNode::Constant(c) = &self.expr {
+            matches!(c, Const::Int(0) | Const::UInt(0) | Const::Long(0) | Const::ULong(0))
+        } else {
+            false
+        }
+    }
+
+
 }
 
 /// Constant value
@@ -108,6 +124,12 @@ pub enum Const {
     Long(i64),
     ULong(u64),
     Double(f64),
+}
+
+impl Const {
+    pub fn is_zero(&self) -> bool {
+        matches!(self, Self::Int(0) | Self::UInt(0) | Self::Long(0) | Self::ULong(0))
+    }
 }
 
 /// Constant used for switch statement case

@@ -73,10 +73,7 @@ pub enum TokenType {
     Comma,
 }
 
-// Precedence of ++ and -- is different depending on prefix or postfix
-// We want to manually specify PREFIX values here
-pub const PREFIX_INCREMENT_PRECEDENCE: u32 = 55;
-pub const PREFIX_DECREMENT_PRECEDENCE: u32 = 55;
+/// All Unary operators share the same precedence
 pub const UNARY_PRECEDENCE: u32 = 55;
 
 impl TokenType {

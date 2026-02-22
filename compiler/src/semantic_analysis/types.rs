@@ -5,6 +5,7 @@ pub enum Type {
     UInt,
     ULong,
     Double,
+    Pointer(Box<Type>),
     Fn(Box<FnType>),
 }
 
@@ -16,11 +17,12 @@ impl Type {
         }
     }
 
-    pub fn signed(&self) -> bool {
+    pub fn is_signed(&self) -> bool {
         match self {
             Type::Int | Type::Long => true,
             Type::UInt | Type::ULong => false,
             Type::Double => true,
+            Type::Pointer(_) => false,
             Type::Fn(_) => panic!("Fn can't be signed"),
         }
     }
@@ -39,6 +41,18 @@ impl Type {
         }
     }
 
+    pub fn is_arithmetic(&self) -> bool {
+        matches!(self, Type::UInt | Type::ULong | Type::Int | Type::Long | Type::Double)
+    }
+
+    pub fn is_pointer(&self) -> bool {
+        matches!(self, Type::Pointer(_))
+    }
+
+    pub fn is_double(&self) -> bool {
+        matches!(self, Type::Double)
+    }
+
     pub fn size(&self) -> i32 {
         match self {
             Type::Int => 4,
@@ -46,6 +60,7 @@ impl Type {
             Type::Long => 8,
             Type::ULong => 8,
             Type::Double => 8,
+            Type::Pointer(_) => 8,
             Type::Fn(_) => panic!("Fn doesn't have size"),
         }
     }
@@ -57,6 +72,7 @@ impl Type {
             Type::Long => 8,
             Type::ULong => 8,
             Type::Double => 8,
+            Type::Pointer(_) => 8,
             Type::Fn(_) => panic!("Fn doesn't have alignment"),
         }
     }
@@ -67,7 +83,7 @@ impl Type {
         } else if self == &Type::Double || other == &Type::Double {
             Type::Double
         } else if self.size() == other.size() {
-            if self.signed() {
+            if self.is_signed() {
                 other.clone()
             } else {
                 self.clone()

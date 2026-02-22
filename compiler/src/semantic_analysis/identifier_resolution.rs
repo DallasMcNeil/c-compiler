@@ -277,11 +277,6 @@ impl<'a> AnalysisState<'a> {
     fn resolve_expr(&mut self, expr: &mut ast::Expr) {
         match &mut expr.expr {
             ast::ExprNode::Assignment(_, left, right) => {
-                if !matches!(left.as_ref().expr, ast::ExprNode::Var(_)) {
-                    // TODO: Would greatly benefit for span for each expression here
-                    self.context
-                        .report_error_message("Cannot assign to expression".to_string());
-                }
                 self.resolve_expr(left);
                 self.resolve_expr(right);
             }
@@ -289,19 +284,7 @@ impl<'a> AnalysisState<'a> {
                 self.resolve_expr(left);
                 self.resolve_expr(right);
             }
-            ast::ExprNode::Unary(op, src) => {
-                if matches!(
-                    op,
-                    ast::UnaryOp::IncrementPre
-                        | ast::UnaryOp::IncrementPost
-                        | ast::UnaryOp::DecrementPre
-                        | ast::UnaryOp::DecrementPost
-                ) && !matches!(src.as_ref().expr, ast::ExprNode::Var(_))
-                {
-                    // TODO: Would greatly benefit for span for each expression here
-                    self.context
-                        .report_error_message("Cannot increment or decrement an expression".to_string());
-                }
+            ast::ExprNode::Unary(_, src) => {
                 self.resolve_expr(src);
             }
             ast::ExprNode::Var(var) => match self.identifier_maps.last().unwrap().get(var) {
@@ -332,6 +315,12 @@ impl<'a> AnalysisState<'a> {
             },
             ast::ExprNode::Constant(_) => {}
             ast::ExprNode::Cast(_, e) => {
+                self.resolve_expr(e);
+            }
+            ast::ExprNode::AddrOf(e) => {
+                self.resolve_expr(e);
+            }
+            ast::ExprNode::Dereference(e) => {
                 self.resolve_expr(e);
             }
         }

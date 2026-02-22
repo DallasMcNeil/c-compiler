@@ -5,7 +5,7 @@ use crate::context::Context;
 use crate::error::{CompilerError, CompilerResult};
 use crate::semantic_analysis::types;
 use crate::tokenizer::tokens::{
-    PREFIX_DECREMENT_PRECEDENCE, PREFIX_INCREMENT_PRECEDENCE, Token, TokenType, UNARY_PRECEDENCE,
+    Token, TokenType, UNARY_PRECEDENCE,
 };
 
 pub fn parse(context: &Context, tokens: &[Token]) -> ast::Program {
@@ -21,6 +21,23 @@ struct ParserState<'a> {
     context: &'a Context,
     tokens: &'a [Token],
     current_token: usize,
+}
+
+enum AbstractDeclarator {
+    Base,
+    Pointer(Box<AbstractDeclarator>)
+}
+
+
+enum Declarator {
+    Ident(String),
+    PointerDeclarator(Box<Declarator>),
+    FnDeclarator(Vec<Param>, Box<Declarator>),
+}
+
+struct Param {
+    ty: types::Type,
+    declarator: Declarator,
 }
 
 impl<'a> ParserState<'a> {
@@ -77,7 +94,6 @@ impl<'a> ParserState<'a> {
 
     fn parse_program(&mut self) -> ast::Program {
         let mut decls: Vec<ast::Declaration> = vec![];
-
         while self.peek_token(0).is_some() {
             match self.parse_declaration() {
                 Ok(Some(d)) => decls.push(d),
@@ -94,72 +110,139 @@ impl<'a> ParserState<'a> {
         ast::Program { decls }
     }
 
+    fn parse_declarator(&mut self) -> CompilerResult<Declarator> {
+        if self.check_token(0, TokenType::Asterisk) {
+            self.take_token();
+            let decl = self.parse_declarator()?;
+            Ok(Declarator::PointerDeclarator(Box::new(decl)))
+        } else {
+            self.parse_direct_declarator()
+        }
+    }
+
+    fn parse_simple_declarator(&mut self) -> CompilerResult<Declarator>{
+        if self.check_token(0, TokenType::LeftParen) {
+            self.take_token();
+            let decl = self.parse_declarator()?;
+            self.expect_token(TokenType::RightParen)?;
+            Ok(decl)
+        } else if self.check_token(0, TokenType::Id) {
+            Ok(Declarator::Ident(self.context.token_string(self.take_token().unwrap()).to_string()))
+        } else {
+            // Unexpected?
+            todo!()
+        }
+    }
+
+    fn parse_direct_declarator(&mut self) -> CompilerResult<Declarator> {
+        let decl = self.parse_simple_declarator()?;
+        if self.check_token(0,TokenType::LeftParen) {
+            let params = self.parse_param_list()?;
+            Ok(Declarator::FnDeclarator(params, Box::new(decl)))
+        } else {
+            Ok(decl)
+        }
+    }
+
+    fn parse_param_list(&mut self) -> CompilerResult<Vec<Param>> {
+        self.expect_token(TokenType::LeftParen)?;
+        let mut params:Vec<Param> = vec![];
+        if self.check_token(0, TokenType::Void) {
+            self.take_token();
+        } else {
+            loop {
+                let ty = self.parse_type_and_storage(false)?;
+                if ty.is_none() {
+                    return Err(CompilerError::new_message(
+                        "Expected type for parameter".to_string(),
+                    ));
+                }
+                let declarator = self.parse_declarator()?;
+                params.push(Param {
+                    ty: ty.unwrap().0,
+                    declarator,
+                });
+                if self.check_token(0, TokenType::Comma) {
+                    self.take_token();
+                } else {
+                    break;
+                }
+            }
+        }
+        self.expect_token(TokenType::RightParen)?;
+        Ok(params)
+    }
+
+    fn process_declarator(&mut self, declarator:Declarator, base_type: types::Type) -> CompilerResult<(String, types::Type, Vec<String>)> {
+        match declarator {
+            Declarator::Ident(i) => Ok((i, base_type, vec![])),
+            Declarator::PointerDeclarator(d) => {
+                let derived_type = types::Type::Pointer(Box::new(base_type));
+                self.process_declarator(*d, derived_type)
+            }
+            Declarator::FnDeclarator(params, d) => {
+                if let Declarator::Ident(name) = *d {
+                    let mut param_names = vec![];
+                    let mut param_ty = vec![];
+                    for p in params {
+                        let p = self.process_declarator(p.declarator, p.ty)?;
+                        if matches!(p.1, types::Type::Fn(_)) {
+                            return Err(CompilerError::new_message("Function pointers as parameters are not supported".to_string()));
+                        }
+                        param_names.push(p.0);
+                        param_ty.push(p.1);
+                    }
+                    let derived_type = types::Type::Fn(Box::new(types::FnType {
+                        params: param_ty,
+                        ret: base_type,    
+                    }));
+                    return Ok((name, derived_type, param_names));
+                } else {
+                    return Err(CompilerError::new_message("Can't apply additional type derivations to a function type".to_string()));
+                }
+            }
+        }
+    }
+
     fn parse_declaration(&mut self) -> CompilerResult<Option<ast::Declaration>> {
         let (ty, storage) = match self.parse_type_and_storage(true)? {
             Some(t) => t,
             None => return Ok(None),
         };
-
-        let id = self.expect_token(TokenType::Id)?;
-        if self.check_token(0, TokenType::LeftParen) {
-            self.take_token();
-            let mut params = vec![];
-            let mut param_types = vec![];
-            if self.check_token(0, TokenType::Void) {
-                self.take_token();
-            } else {
-                loop {
-                    let ty = self.parse_type_and_storage(false)?;
-                    if ty.is_none() {
-                        return Err(CompilerError::new_message(
-                            "Expected type for parameter".to_string(),
-                        ));
-                    }
-                    let id = self.expect_token(TokenType::Id)?;
-                    params.push(self.context.token_string(id).to_string());
-                    param_types.push(ty.unwrap().0);
-                    if self.check_token(0, TokenType::Comma) {
-                        self.take_token();
-                    } else {
-                        break;
-                    }
-                }
-            }
-            self.expect_token(TokenType::RightParen)?;
+        let declarator = self.parse_declarator()?;
+        let (name, decl, params) = self.process_declarator(declarator, ty)?;
+        if let types::Type::Fn(f) = decl {
+            // Function declaration
             let mut body = None;
             if self.check_token(0, TokenType::LeftBrace) {
                 body = Some(self.parse_block()?);
             } else {
                 self.expect_token(TokenType::SemiColon)?;
             }
-            let fn_type = types::FnType {
-                params: param_types,
-                ret: ty
-            };
             Ok(Some(ast::Declaration::Fn(ast::FnDeclaration {
-                id: self.context.token_string(id).to_string(),
+                id: name,
                 params,
                 body,
                 storage,
-                ty: fn_type,
+                ty: *f,
             })))
-        } else if self.check_token(0, TokenType::Equal) {
+         } else if self.check_token(0, TokenType::Equal) {
             self.take_token();
             let expr = self.parse_expr(0)?;
             self.expect_token(TokenType::SemiColon)?;
             Ok(Some(ast::Declaration::Var(ast::VariableDeclaration {
-                name: self.context.token_string(id).to_string(),
+                name,
                 expr: Some(expr),
                 storage,
-                ty
+                ty: decl
             })))
         } else {
             self.expect_token(TokenType::SemiColon)?;
             Ok(Some(ast::Declaration::Var(ast::VariableDeclaration {
-                name: self.context.token_string(id).to_string(),
+                name,
                 expr: None,
                 storage,
-                ty,
+                ty: decl,
             })))
         }
     }
@@ -248,6 +331,40 @@ impl<'a> ParserState<'a> {
             (false, false, false, true) => Ok(types::Type::Int), 
             _ => {
                 Err(CompilerError::new_message(format!("Invalid type specifier with {:?}", tokens)))
+            }
+        }
+    }
+
+    fn parse_abstract_declarator(&mut self) -> CompilerResult<Option<AbstractDeclarator>> {
+        if self.check_token(0, TokenType::Asterisk) {
+            self.take_token();
+            let decl = self.parse_abstract_declarator()?;
+            if let Some(d) = decl {
+                Ok(Some(AbstractDeclarator::Pointer(Box::new(d))))
+            } else {
+                Ok(Some(AbstractDeclarator::Pointer(Box::new(AbstractDeclarator::Base))))
+            }
+        } else if self.check_token(0, TokenType::LeftParen) {
+            let decl = self.parse_direct_abstract_declarator()?;
+            Ok(decl)
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn parse_direct_abstract_declarator(&mut self) -> CompilerResult<Option<AbstractDeclarator>> {
+        self.expect_token(TokenType::LeftParen)?;
+        let decl = self.parse_abstract_declarator()?;
+        self.expect_token(TokenType::RightParen)?;
+        Ok(decl)
+    }
+
+    fn process_abstract_declarator(&mut self, declarator:AbstractDeclarator, base_type: types::Type) -> CompilerResult<types::Type> {
+        match declarator {
+            AbstractDeclarator::Base => Ok(base_type),
+            AbstractDeclarator::Pointer(d) => {
+                let derived_type = types::Type::Pointer(Box::new(base_type));
+                self.process_abstract_declarator(*d, derived_type)
             }
         }
     }
@@ -552,25 +669,31 @@ impl<'a> ParserState<'a> {
         })?;
 
         match token.token_type {
-            t if matches!(t, TokenType::Tilde | TokenType::Hyphen | TokenType::Bang) => {
+            t @ (TokenType::Tilde | TokenType::Hyphen | TokenType::Bang | TokenType::TwoHyphen | TokenType::TwoPlus) => {
                 let expr = self.parse_expr(UNARY_PRECEDENCE)?;
                 let op = t.ast_unary_op().expect("Token is not a unary op");
                 Ok(ast::Expr::new(ast::ExprNode::Unary(op, Box::new(expr))))
             }
-            TokenType::TwoPlus => {
-                let expr = self.parse_expr(PREFIX_INCREMENT_PRECEDENCE)?;
-                Ok(ast::Expr::new(ast::ExprNode::Unary(ast::UnaryOp::IncrementPre, Box::new(expr))))
+            TokenType::Ampersand => {
+                let expr = self.parse_expr(UNARY_PRECEDENCE)?;
+                Ok(ast::Expr::new(ast::ExprNode::AddrOf(Box::new(expr))))
             }
-            TokenType::TwoHyphen => {
-                let expr = self.parse_expr(PREFIX_DECREMENT_PRECEDENCE)?;
-                Ok(ast::Expr::new(ast::ExprNode::Unary(ast::UnaryOp::DecrementPre, Box::new(expr))))
+            TokenType::Asterisk => {
+                let expr = self.parse_expr(UNARY_PRECEDENCE)?;
+                Ok(ast::Expr::new(ast::ExprNode::Dereference(Box::new(expr))))
             }
             TokenType::LeftParen => {
                 let ty = self.parse_type_and_storage(false)?;
                 if let Some(ty) = ty {
+                    let decl = self.parse_abstract_declarator()?;
+                    let ty = if let Some(decl) = decl {
+                       self.process_abstract_declarator(decl, ty.0)? 
+                    } else {
+                        ty.0
+                    };
                     self.expect_token(TokenType::RightParen)?;
                     let right = self.parse_expr(UNARY_PRECEDENCE)?;
-                    Ok(ast::Expr::new(ast::ExprNode::Cast(ty.0, Box::new(right))))
+                    Ok(ast::Expr::new(ast::ExprNode::Cast(ty, Box::new(right))))
                 } else {
                     let expr = self.parse_expr(0)?;
                     self.expect_token(TokenType::RightParen)?;

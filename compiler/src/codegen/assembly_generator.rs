@@ -79,6 +79,7 @@ impl<'a> AssemblyGeneratorState<'a> {
             Type::Int | Type::UInt => AssemblyType::Longword,
             Type::Long | Type::ULong => AssemblyType::Quadword,
             Type::Double => AssemblyType::Double,
+            Type::Pointer(_) => AssemblyType::Quadword,
             Type::Fn(_) => unreachable!()
         }
     }
@@ -180,7 +181,7 @@ impl<'a> AssemblyGeneratorState<'a> {
         for s in stack.into_iter().enumerate() {
             instructions.push(Instruction::Mov(
                 self.value_assembly_type(&s.1),
-                Operand::Stack(((s.0 + 2) as i32) * 8),
+                Operand::Mem(Reg::BP, ((s.0 + 2) as i32) * 8),
                 self.value_to_op(s.1),
             ));
         }
@@ -245,7 +246,7 @@ impl<'a> AssemblyGeneratorState<'a> {
                 tacky::Instruction::Binary(op, dst, left, right) => {
                     let ty = self.value_assembly_type(&left);
                     let value_ty = self.value_type(&left);
-                    let signed = value_ty.signed();
+                    let signed = value_ty.is_signed();
                     match op {
                         tacky::BinaryOp::Add => {
                             instructions.push(Instruction::Mov(ty, self.value_to_op(left), self.value_to_op(dst.clone())));
@@ -303,7 +304,7 @@ impl<'a> AssemblyGeneratorState<'a> {
                         }
                         tacky::BinaryOp::ShiftLeft => {
                             instructions.push(Instruction::Mov(ty, self.value_to_op(left), self.value_to_op(dst.clone())));
-                            let op = if value_ty.signed() {BinaryOp::Sal} else {BinaryOp::Shl};
+                            let op = if value_ty.is_signed() {BinaryOp::Sal} else {BinaryOp::Shl};
                             instructions.push(Instruction::Binary(
                                 op,
                                 ty,
@@ -313,7 +314,7 @@ impl<'a> AssemblyGeneratorState<'a> {
                         }
                         tacky::BinaryOp::ShiftRight => {
                             instructions.push(Instruction::Mov(ty, self.value_to_op(left), self.value_to_op(dst.clone())));
-                            let op = if value_ty.signed() {BinaryOp::Sar} else {BinaryOp::Shr};
+                            let op = if value_ty.is_signed() {BinaryOp::Sar} else {BinaryOp::Shr};
                             instructions.push(Instruction::Binary(
                                 op,
                                 ty,
@@ -628,9 +629,20 @@ impl<'a> AssemblyGeneratorState<'a> {
                         instructions.push(Instruction::Cvtsi2sd(AssemblyType::Quadword, Operand::Reg(Reg::DX), self.value_to_op(dst.clone())));
                         instructions.push(Instruction::Binary(BinaryOp::Add, AssemblyType::Double, self.value_to_op(dst.clone()), self.value_to_op(dst)));
                         instructions.push(Instruction::Label(label2.clone()));
-
-
                     }
+                }
+                tacky::Instruction::Load(src_ptr, dst) => {
+                    let ty = self.value_assembly_type(&dst);
+                    instructions.push(Instruction::Mov(AssemblyType::Quadword, self.value_to_op(src_ptr), Operand::Reg(Reg::AX)));
+                    instructions.push(Instruction::Mov(ty, Operand::Mem(Reg::AX, 0), self.value_to_op(dst)));
+                }
+                tacky::Instruction::Store(src, dst_ptr) => {
+                    let ty = self.value_assembly_type(&src);
+                    instructions.push(Instruction::Mov(AssemblyType::Quadword, self.value_to_op(dst_ptr), Operand::Reg(Reg::AX)));
+                    instructions.push(Instruction::Mov(ty, self.value_to_op(src), Operand::Mem(Reg::AX, 0)));
+                }
+                tacky::Instruction::GetAddress(src, dst) => {
+                    instructions.push(Instruction::Lea(self.value_to_op(src), self.value_to_op(dst)));
                 }
             }
         }
@@ -659,9 +671,9 @@ impl<'a> AssemblyGeneratorState<'a> {
                                 let offset = (f.stack_size + size) & !size;
                                 f.stack_size = offset + (size + 1);
                                 allocations.insert(n.clone(), -f.stack_size);
-                                *operand = Operand::Stack(-f.stack_size)
+                                *operand = Operand::Mem(Reg::BP, -f.stack_size)
                             }
-                            Some(v) => *operand = Operand::Stack(*v),
+                            Some(v) => *operand = Operand::Mem(Reg::BP, *v),
                         }
                     }
                 }
@@ -717,6 +729,10 @@ impl<'a> AssemblyGeneratorState<'a> {
                         replace(src);
                         replace(dst);
                     }
+                    Instruction::Lea(src, dst) => {
+                        replace(src);
+                        replace(dst);
+                    }
                 }
             }
         }
@@ -732,7 +748,7 @@ impl<'a> AssemblyGeneratorState<'a> {
 
             f.instructions.push(Instruction::Binary(BinaryOp::Sub, AssemblyType::Quadword, Operand::Imm(stack_size), Operand::Reg(Reg::SP)));
 
-            let is_mem = |o:&Operand| matches!(o, Operand::Stack(_) | Operand::Data(_));
+            let is_mem = |o:&Operand| matches!(o, Operand::Mem(_,_) | Operand::Data(_));
             let imm_too_large = |o:&Operand| matches!(o, Operand::Imm(i) if *i > i32::MAX as i64 || *i < i32::MIN as i64);
             let temp_src_reg = |ty:AssemblyType| if ty == AssemblyType::Double {Reg::XMM14} else {Reg::R10};
             let temp_dst_reg = |ty:AssemblyType| if ty == AssemblyType::Double {Reg::XMM15} else {Reg::R11};
@@ -924,6 +940,14 @@ impl<'a> AssemblyGeneratorState<'a> {
                         f.instructions
                             .push(Instruction::Push(Operand::Reg(Reg::R10)));
                     }
+                    // Pushq can't have SSE register 
+                    Instruction::Push(Operand::Reg(src)) if src.is_sse() =>
+                    {
+                        f.instructions
+                            .push(Instruction::Binary(BinaryOp::Sub, AssemblyType::Quadword, Operand::Imm(8), Operand::Reg(Reg::SP)));
+                        f.instructions
+                            .push(Instruction::Mov(AssemblyType::Quadword, Operand::Reg(src), Operand::Mem(Reg::SP, 0)));
+                    }
                     // Cvttsd2si destination must be a register
                     Instruction::Cvttsd2si(ty, src, dst) if is_mem(&dst) => {
                         f.instructions.push(Instruction::Cvttsd2si(ty, src, Operand::Reg(Reg::R10)));
@@ -934,6 +958,14 @@ impl<'a> AssemblyGeneratorState<'a> {
                         f.instructions.push(Instruction::Mov(ty, src, Operand::Reg(Reg::R10)));
                         f.instructions.push(Instruction::Cvtsi2sd(ty, Operand::Reg(Reg::R10), Operand::Reg(Reg::XMM15)));
                         f.instructions.push(Instruction::Mov(AssemblyType::Double, Operand::Reg(Reg::XMM15), dst));
+                    }
+                    // Lea destination must be a register 
+                    Instruction::Lea(src, dst) if is_mem(&dst) =>
+                    {
+                        f.instructions
+                            .push(Instruction::Lea(src, Operand::Reg(Reg::R10)));
+                        f.instructions
+                            .push(Instruction::Mov(AssemblyType::Quadword, Operand::Reg(Reg::R10), dst));
                     }
                     i => f.instructions.push(i),
                 }

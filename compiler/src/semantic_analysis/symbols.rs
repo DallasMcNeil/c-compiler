@@ -44,7 +44,7 @@ pub fn const_to_static_init(ty: Type, value: &ast::Const) -> StaticInit {
                 Type::UInt => StaticInit::UInt(*v as u32),
                 Type::ULong => StaticInit::ULong(*v as u64),
                 Type::Double => StaticInit::Double(*v),
-                Type::Fn(_) => unreachable!()
+                Type::Fn(_) | Type::Pointer(_) => unreachable!()
             };
         },
     };
@@ -54,7 +54,8 @@ pub fn const_to_static_init(ty: Type, value: &ast::Const) -> StaticInit {
         Type::UInt => StaticInit::UInt(int_value as u32),
         Type::ULong => StaticInit::ULong(int_value as u64),
         Type::Double => StaticInit::Double(int_value as f64),
-        Type::Fn(_) => unreachable!()
+        Type::Pointer(_) => StaticInit::ULong(int_value as u64),
+        Type::Fn(_)  => unreachable!()
     }
 }
 
@@ -71,7 +72,7 @@ pub fn const_to_other_const(ty: &Type, value: &ast::Const) -> ast::Const {
                 Type::UInt => ast::Const::UInt(*v as u32),
                 Type::ULong => ast::Const::ULong(*v as u64),
                 Type::Double => ast::Const::Double(*v),
-                Type::Fn(_) => unreachable!()
+                Type::Fn(_) | Type::Pointer(_) => unreachable!()
             };
         },
     };
@@ -81,6 +82,7 @@ pub fn const_to_other_const(ty: &Type, value: &ast::Const) -> ast::Const {
         Type::UInt => ast::Const::UInt(value as u32),
         Type::ULong => ast::Const::ULong(value as u64),
         Type::Double => ast::Const::Double(value as f64),
+        Type::Pointer(_) => ast::Const::ULong(value as u64),
         Type::Fn(_) => unreachable!()
     }
 }

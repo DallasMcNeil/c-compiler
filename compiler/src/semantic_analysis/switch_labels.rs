@@ -29,6 +29,10 @@ struct AnalysisState<'a> {
 
 impl<'a> AnalysisState<'a> {
     fn push_switch(&mut self, ty: Type) {
+        if ty.is_pointer() {
+            self.context
+                .report_error_message("Cannot switch on pointer type".to_string());
+        }
         let label = self.make_label("SWITCH");
         let switch = SwitchEntry {
             label,
